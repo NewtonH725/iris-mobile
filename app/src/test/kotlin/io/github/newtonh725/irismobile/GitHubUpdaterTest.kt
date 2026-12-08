@@ -1,6 +1,7 @@
 package io.github.newtonh725.irismobile
 
 import io.github.newtonh725.irismobile.updater.GitHubUpdater
+import io.github.newtonh725.irismobile.updater.ReleaseAsset
 import io.github.newtonh725.irismobile.updater.SemVer
 import java.io.File
 import java.security.MessageDigest
@@ -30,8 +31,8 @@ class GitHubUpdaterTest {
     @Test
     fun sha256ParserRejectsInvalidFormatsAndNormalizesValidHex() {
         val validUpper = "A".repeat(64)
-        assertEquals("a".repeat(64), GitHubUpdater.parseSha256File("$validUpper  iris-mobile-release.apk\n"))
-        assertNull(GitHubUpdater.parseSha256File("abc123  iris-mobile-release.apk"))
+        assertEquals("a".repeat(64), GitHubUpdater.parseSha256File("$validUpper  iris-mobile-1.0.2-release.apk\n"))
+        assertNull(GitHubUpdater.parseSha256File("abc123  iris-mobile-1.0.2-release.apk"))
         assertNull(GitHubUpdater.parseSha256File("z".repeat(64)))
         assertNull(GitHubUpdater.parseSha256File(""))
     }
@@ -58,5 +59,37 @@ class GitHubUpdaterTest {
         } finally {
             tmpFile.delete()
         }
+    }
+
+    @Test
+    fun selectReleaseAssetsMatchesVersionedAndLegacyApks() {
+        assertEquals("iris-mobile-1.0.2-release.apk", GitHubUpdater.expectedApkAssetName("1.0.2"))
+        assertEquals("iris-mobile-1.0.2-release.apk", GitHubUpdater.expectedApkAssetName("v1.0.2"))
+
+        val versionedAssets = listOf(
+            ReleaseAsset("iris-mobile-1.0.2-debug.apk", "https://example.com/debug.apk", 10L),
+            ReleaseAsset("iris-mobile-1.0.2-debug.apk.sha256", "https://example.com/debug.sha256", 90L),
+            ReleaseAsset("iris-mobile-1.0.2-release.apk", "https://example.com/1.0.2.apk", 42_000L),
+            ReleaseAsset("iris-mobile-1.0.2-release.apk.sha256", "https://example.com/1.0.2.sha256", 90L),
+        )
+        val selectedVersioned = GitHubUpdater.selectReleaseAssets(versionedAssets, "1.0.2")
+        assertNotNull(selectedVersioned)
+        assertEquals("iris-mobile-1.0.2-release.apk", selectedVersioned.apkName)
+        assertEquals("https://example.com/1.0.2.apk", selectedVersioned.apkUrl)
+        assertEquals("https://example.com/1.0.2.sha256", selectedVersioned.checksumUrl)
+        assertEquals(42_000L, selectedVersioned.apkSizeBytes)
+
+        val legacyAssets = listOf(
+            ReleaseAsset("iris-mobile-release.apk", "https://example.com/legacy.apk", 40_000L),
+            ReleaseAsset("iris-mobile-release.apk.sha256", "https://example.com/legacy.sha256", 90L),
+        )
+        val selectedLegacy = GitHubUpdater.selectReleaseAssets(legacyAssets, "1.0.1")
+        assertNotNull(selectedLegacy)
+        assertEquals("iris-mobile-release.apk", selectedLegacy.apkName)
+
+        val missingSha = listOf(
+            ReleaseAsset("iris-mobile-1.0.2-release.apk", "https://example.com/1.0.2.apk", 42_000L),
+        )
+        assertNull(GitHubUpdater.selectReleaseAssets(missingSha, "1.0.2"))
     }
 }

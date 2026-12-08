@@ -7,8 +7,8 @@ Checks:
   2. Full verification via execution/verify_android_build.py
   3. Reads versionName from app/build.gradle.kts
   4. Creates annotated git tag v<versionName> and pushes to origin (with --follow-tags)
-  5. Optional --local-release: builds :app:assembleRelease, writes .tmp/iris-mobile-release.apk
-     + .tmp/iris-mobile-release.apk.sha256, and creates a GitHub Release via `gh release create`.
+  5. Optional --local-release: builds :app:assembleRelease, writes .tmp/iris-mobile-<version>-release.apk
+     + .tmp/iris-mobile-<version>-release.apk.sha256, and creates a GitHub Release via `gh release create`.
 """
 
 from __future__ import annotations
@@ -25,8 +25,15 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 APP_GRADLE = REPO_ROOT / "app" / "build.gradle.kts"
 TMP_DIR = REPO_ROOT / ".tmp"
-APK_ASSET_NAME = "iris-mobile-release.apk"
-CHECKSUM_ASSET_NAME = "iris-mobile-release.apk.sha256"
+
+
+def apk_asset_name(version: str) -> str:
+    clean = version.strip().lstrip("vV")
+    return f"iris-mobile-{clean}-release.apk"
+
+
+def checksum_asset_name(version: str) -> str:
+    return f"{apk_asset_name(version)}.sha256"
 
 
 def run(cmd: list[str], cwd: Path = REPO_ROOT) -> str:
@@ -112,12 +119,14 @@ def main() -> int:
             return 1
 
         TMP_DIR.mkdir(parents=True, exist_ok=True)
-        out_apk = TMP_DIR / APK_ASSET_NAME
+        apk_name = apk_asset_name(version)
+        checksum_name = checksum_asset_name(version)
+        out_apk = TMP_DIR / apk_name
         shutil.copy2(apks[0], out_apk)
 
         sha256 = hashlib.sha256(out_apk.read_bytes()).hexdigest()
-        out_sha = TMP_DIR / CHECKSUM_ASSET_NAME
-        out_sha.write_text(f"{sha256}  {APK_ASSET_NAME}\n", encoding="utf-8")
+        out_sha = TMP_DIR / checksum_name
+        out_sha.write_text(f"{sha256}  {apk_name}\n", encoding="utf-8")
         print(f"Prepared {out_apk} (sha256={sha256})")
 
         run([

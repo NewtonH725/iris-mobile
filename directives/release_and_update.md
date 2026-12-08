@@ -42,7 +42,7 @@ In locale o in assenza delle variabili d'ambiente `IRIS_KEYSTORE_*`, `app/build.
    python3 execution/prepare_release.py
    ```
    Lo script verifica il working tree, riesegue `verify_android_build.py`, crea il tag annotato `v<versionName>` e fa push su `origin main --follow-tags`.
-2. Il workflow `.github/workflows/release.yml` si avvia sul tag `v*.*.*`, compila `:app:assembleRelease` firmato, rinomina in `.tmp/iris-mobile-release.apk`, genera `.tmp/iris-mobile-release.apk.sha256` (`<sha256>  iris-mobile-release.apk`) e pubblica su GitHub Releases.
+2. Il workflow `.github/workflows/release.yml` si avvia sul tag `v*.*.*`, compila `:app:assembleRelease` firmato, rinomina in `.tmp/iris-mobile-<versionName>-release.apk`, genera `.tmp/iris-mobile-<versionName>-release.apk.sha256` (`<sha256>  iris-mobile-<versionName>-release.apk`) e pubblica su GitHub Releases.
 3. In alternativa, per pubblicare manualmente da locale con `gh` CLI e keystore configurato in env:
    ```bash
    python3 execution/prepare_release.py --local-release
@@ -51,12 +51,12 @@ In locale o in assenza delle variabili d'ambiente `IRIS_KEYSTORE_*`, `app/build.
 ## Flusso Auto-Updater In-App (`GitHubUpdater` + `ApkInstaller`)
 - Controllo automatico all'avvio (se `checkUpdatesOnStartup == true`) e manuale dal menu (`Controlla aggiornamenti`).
 - Query `GET https://api.github.com/repos/NewtonH725/iris-mobile/releases/latest` (timeout 5s).
-- Download streaming a blocchi da 64 KB (timeout 120s) in `cacheDir/updates/iris-mobile-release.apk`.
-- **Verifica SHA-256 obbligatoria**: confronta lo SHA-256 reale con `iris-mobile-release.apk.sha256`; in caso di mismatch o formato non valido elimina immediatamente l'APK.
+- Download streaming a blocchi da 64 KB (timeout 120s) in `cacheDir/updates/<apkAssetName>` (es. `iris-mobile-<versionName>-release.apk`).
+- **Verifica SHA-256 obbligatoria**: confronta lo SHA-256 reale con `<apkAssetName>.sha256`; in caso di mismatch o formato non valido elimina immediatamente l'APK.
 - Richiede consenso `REQUEST_INSTALL_PACKAGES` se mancante e avvia Package Installer via `FileProvider`.
 
 ## Casi Limite
 - Non pubblicare mai un APK se `:app:lintDebug`, `:core-photo:test` o `:app:testDebugUnitTest` falliscono.
 - Verificare sempre che `AndroidManifest.xml` non contenga permessi di localizzazione (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`) prima del rilascio.
-- I nomi asset `iris-mobile-release.apk` e `iris-mobile-release.apk.sha256` non vanno cambiati senza aggiornare contestualmente `GitHubUpdater.kt`.
+- Il formato canonico degli asset è `iris-mobile-<versionName>-release.apk` e `iris-mobile-<versionName>-release.apk.sha256`; `GitHubUpdater.kt` seleziona dinamicamente la coppia `.apk` + `.apk.sha256` (con fallback retrocompatibile su `iris-mobile-release.apk`).
 - In CI (`.github/workflows/release.yml`), non usare `android-actions/setup-android@v3` senza pacchetti espliciti (tenta `sdkmanager tools`, pacchetto rimosso da Google SDK): invocare direttamente `sdkmanager` per `platform-tools`, `platforms;android-35` e `build-tools;35.0.0`.

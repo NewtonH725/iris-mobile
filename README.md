@@ -25,7 +25,7 @@ Run the deterministic DOE verification suite:
 ```bash
 python3 execution/verify_android_build.py
 ```
-This checks KMP isolation, runs `:core-photo:test` and `:app:testDebugUnitTest`, runs `:app:lintDebug`, and assembles `app/build/outputs/apk/debug/app-debug.apk`.
+This checks KMP isolation, runs `:core-photo:test` and `:app:testDebugUnitTest`, runs `:app:lintDebug`, and assembles `app/build/outputs/apk/debug/iris-mobile-<versionName>-debug.apk`.
 
 ## License
 Licensed under **GPL-3.0**.

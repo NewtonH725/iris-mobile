@@ -29,6 +29,20 @@ data class ReleaseInfo(
     val checksumDownloadUrl: String,
     val expectedSizeBytes: Long,
     val htmlUrl: String,
+    val apkFileName: String = GitHubUpdater.APK_ASSET_NAME,
+)
+
+data class ReleaseAsset(
+    val name: String,
+    val downloadUrl: String,
+    val sizeBytes: Long = -1L,
+)
+
+data class SelectedReleaseAssets(
+    val apkName: String,
+    val apkUrl: String,
+    val apkSizeBytes: Long,
+    val checksumUrl: String,
 )
 
 sealed interface UpdateCheckResult {
@@ -52,6 +66,54 @@ object GitHubUpdater {
     private const val MAX_NOTES_CHARS = 1_200
 
     private val SHA256_HEX_RE = Regex("^[0-9a-fA-F]{64}$")
+
+    fun expectedApkAssetName(versionName: String): String {
+        val clean = versionName.trim().removePrefix("v").removePrefix("V")
+        return if (clean.isBlank()) APK_ASSET_NAME else "iris-mobile-$clean-release.apk"
+    }
+
+    fun selectReleaseAssets(
+        assets: List<ReleaseAsset>,
+        cleanVersion: String,
+    ): SelectedReleaseAssets? {
+        val validAssets = assets.filter { it.name.isNotBlank() && it.downloadUrl.isNotBlank() }
+        val checksumsByName = validAssets
+            .filter { it.name.endsWith(".sha256", ignoreCase = true) }
+            .associateBy({ it.name }, { it.downloadUrl })
+
+        val apkCandidates = validAssets.filter { asset ->
+            asset.name.endsWith(".apk", ignoreCase = true) &&
+                !asset.name.contains("-debug", ignoreCase = true) &&
+                checksumsByName.containsKey("${asset.name}.sha256")
+        }
+        if (apkCandidates.isEmpty()) return null
+
+        val clean = cleanVersion.trim().removePrefix("v").removePrefix("V")
+        val preferredNames = buildList {
+            if (clean.isNotEmpty()) {
+                add("iris-mobile-$clean-release.apk")
+                add("iris-mobile-v$clean-release.apk")
+                add("iris-mobile-$clean.apk")
+                add("iris-mobile-v$clean.apk")
+            }
+        }
+
+        val selected = preferredNames.firstNotNullOfOrNull { target ->
+            apkCandidates.firstOrNull { it.name == target }
+        } ?: apkCandidates.firstOrNull {
+            it.name.startsWith("iris-mobile-", ignoreCase = true) && it.name != APK_ASSET_NAME
+        } ?: apkCandidates.firstOrNull {
+            it.name == APK_ASSET_NAME
+        } ?: apkCandidates.first()
+
+        val checksumUrl = checksumsByName["${selected.name}.sha256"] ?: return null
+        return SelectedReleaseAssets(
+            apkName = selected.name,
+            apkUrl = selected.downloadUrl,
+            apkSizeBytes = selected.sizeBytes,
+            checksumUrl = checksumUrl,
+        )
+    }
 
     fun parseSemVer(raw: String): SemVer? {
         val cleaned = raw.trim()
@@ -141,30 +203,27 @@ object GitHubUpdater {
                     return@withContext UpdateCheckResult.UpToDate(currentVersion)
                 }
 
+                val cleanVer = tagName.removePrefix("v").removePrefix("V")
                 val assets = json.optJSONArray("assets")
-                var apkUrl: String? = null
-                var apkSize = -1L
-                var shaUrl: String? = null
-
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val obj = assets.optJSONObject(i) ?: continue
-                        val name = obj.optString("name", "")
-                        val dlUrl = obj.optString("browser_download_url", "")
-                        if (name == APK_ASSET_NAME && dlUrl.isNotBlank()) {
-                            apkUrl = dlUrl
-                            apkSize = obj.optLong("size", -1L)
-                        } else if (name == CHECKSUM_ASSET_NAME && dlUrl.isNotBlank()) {
-                            shaUrl = dlUrl
+                val assetList = buildList {
+                    if (assets != null) {
+                        for (i in 0 until assets.length()) {
+                            val obj = assets.optJSONObject(i) ?: continue
+                            add(
+                                ReleaseAsset(
+                                    name = obj.optString("name", "").trim(),
+                                    downloadUrl = obj.optString("browser_download_url", "").trim(),
+                                    sizeBytes = obj.optLong("size", -1L),
+                                ),
+                            )
                         }
                     }
                 }
 
-                if (apkUrl.isNullOrBlank() || shaUrl.isNullOrBlank()) {
-                    return@withContext UpdateCheckResult.Error(
+                val selectedAssets = selectReleaseAssets(assetList, cleanVer)
+                    ?: return@withContext UpdateCheckResult.Error(
                         "Release $tagName incompleta (manca APK o file .sha256)",
                     )
-                }
 
                 val rawNotes = json.optString("body", "").trim()
                 val truncatedNotes = if (rawNotes.length > MAX_NOTES_CHARS) {
@@ -173,16 +232,16 @@ object GitHubUpdater {
                     rawNotes.ifBlank { "Miglioramenti generali e correzioni." }
                 }
 
-                val cleanVer = tagName.removePrefix("v").removePrefix("V")
                 UpdateCheckResult.UpdateAvailable(
                     ReleaseInfo(
                         versionName = cleanVer,
                         tagName = tagName,
                         releaseNotes = truncatedNotes,
-                        apkDownloadUrl = apkUrl,
-                        checksumDownloadUrl = shaUrl,
-                        expectedSizeBytes = apkSize,
+                        apkDownloadUrl = selectedAssets.apkUrl,
+                        checksumDownloadUrl = selectedAssets.checksumUrl,
+                        expectedSizeBytes = selectedAssets.apkSizeBytes,
                         htmlUrl = json.optString("html_url", "https://github.com/$GITHUB_REPO/releases"),
+                        apkFileName = selectedAssets.apkName,
                     ),
                 )
             } finally {
@@ -200,7 +259,10 @@ object GitHubUpdater {
         onProgress: (Float) -> Unit,
     ): Result<File> = withContext(Dispatchers.IO) {
         val updatesDir = File(cacheDir, "updates")
-        val apkFile = File(updatesDir, APK_ASSET_NAME)
+        val safeFileName = File(release.apkFileName.ifBlank { APK_ASSET_NAME }).name
+            .takeIf { it.endsWith(".apk", ignoreCase = true) }
+            ?: APK_ASSET_NAME
+        val apkFile = File(updatesDir, safeFileName)
 
         runCatching {
             cleanupResidualUpdates(cacheDir)

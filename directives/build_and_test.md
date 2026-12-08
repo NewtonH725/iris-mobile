@@ -24,7 +24,7 @@ Lo script esegue in sequenza rigida (fail-fast al primo errore):
 ## Output Attesi
 - Exit code `0` e riepilogo verde di tutti e 4 gli step.
 - Report test generati nelle rispettive cartelle `build/test-results/` (escluse da Git).
-- APK debug generato in `app/build/outputs/apk/debug/app-debug.apk`.
+- APK debug generato in `app/build/outputs/apk/debug/iris-mobile-<versionName>-debug.apk`.
 
 ## Casi Limite & Troubleshooting
 - Se `ANDROID_HOME` non è esportato in una shell non interattiva, assicurarsi che `local.properties` (non committato) punti a `$HOME/Android/Sdk` oppure esportare `ANDROID_HOME`.

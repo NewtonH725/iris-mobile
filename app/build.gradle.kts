@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.newtonh725.irismobile"
         minSdk = 31
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -64,6 +64,10 @@ android {
         abortOnError = true
         warningsAsErrors = false
     }
+}
+
+base {
+    archivesName.set("iris-mobile-${android.defaultConfig.versionName}")
 }
 
 dependencies {
