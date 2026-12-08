@@ -43,7 +43,7 @@ public object FolderScanner {
 
         for (entry in entries) {
             val name = entry.name
-            if (name.isEmpty()) continue
+            if (name.isEmpty() || name.startsWith('.')) continue
             val dotIdx = name.lastIndexOf('.')
             if (dotIdx <= 0 || dotIdx == name.length - 1) continue
 

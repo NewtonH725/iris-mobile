@@ -40,23 +40,25 @@ class SafStorageBackend(private val context: Context) {
                 val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
 
                 while (cursor.moveToNext()) {
-                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
-                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                    runCatching {
+                        val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) return@runCatching
 
-                    val docId = if (idIdx >= 0) cursor.getString(idIdx) else null
-                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
-                    if (docId.isNullOrBlank() || name.isNullOrBlank()) continue
+                        val docId = if (idIdx >= 0) cursor.getString(idIdx) else null
+                        val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                        if (docId.isNullOrBlank() || name.isNullOrBlank() || name.startsWith('.')) return@runCatching
 
-                    val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
-                    val modifiedMs = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
-                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                        val modifiedMs = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
+                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
 
-                    entries += SimplePhotoFileEntry(
-                        name = name,
-                        uriOrPath = docUri.toString(),
-                        sizeBytes = size,
-                        modifiedTsSeconds = modifiedMs / 1000L,
-                    )
+                        entries += SimplePhotoFileEntry(
+                            name = name,
+                            uriOrPath = docUri.toString(),
+                            sizeBytes = size,
+                            modifiedTsSeconds = modifiedMs / 1000L,
+                        )
+                    }
                 }
             }
         }

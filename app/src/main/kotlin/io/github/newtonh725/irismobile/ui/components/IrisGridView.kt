@@ -71,7 +71,7 @@ fun IrisGridView(
         if (selectedIndex in assets.indices) {
             val visible = gridState.layoutInfo.visibleItemsInfo.any { it.index == selectedIndex }
             if (!visible) {
-                gridState.scrollToItem(selectedIndex)
+                runCatching { gridState.scrollToItem(selectedIndex) }
             }
         }
     }
@@ -171,7 +171,7 @@ private fun IrisGridCard(
             contentAlignment = Alignment.Center,
         ) {
             val bmp = thumbBitmap
-            if (bmp != null) {
+            if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
                 val imgBmp = remember(bmp) { bmp.asImageBitmap() }
                 Image(
                     bitmap = imgBmp,

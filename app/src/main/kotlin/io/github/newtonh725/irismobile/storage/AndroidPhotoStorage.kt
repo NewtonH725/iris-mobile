@@ -167,7 +167,8 @@ class AndroidPhotoStorage(
     }
 
     fun resolveTreeDisplayName(uri: Uri): String =
-        posix.resolveTreeUri(uri)?.name ?: saf.resolveTreeDisplayName(uri)
+        runCatching { posix.resolveTreeUri(uri)?.name ?: saf.resolveTreeDisplayName(uri) }
+            .getOrDefault("Cartella")
 
     internal fun isContentUri(uriOrPath: String): Boolean =
         uriOrPath.startsWith("content://") || uriOrPath.startsWith("file://")

@@ -72,7 +72,7 @@ fun IrisFilmstrip(
 
         LaunchedEffect(currentIndex, assets.size) {
             if (currentIndex in assets.indices) {
-                listState.animateScrollToItem(currentIndex)
+                runCatching { listState.animateScrollToItem(currentIndex) }
             }
         }
 
@@ -139,7 +139,7 @@ private fun FilmstripCard(
         contentAlignment = Alignment.Center,
     ) {
         val bmp = thumb
-        if (bmp != null) {
+        if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
             val img = remember(bmp) { bmp.asImageBitmap() }
             Image(
                 bitmap = img,

@@ -26,6 +26,8 @@ import io.github.newtonh725.irismobile.updater.ApkInstaller
 import io.github.newtonh725.irismobile.updater.GitHubUpdater
 import io.github.newtonh725.irismobile.updater.UpdateCheckResult
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -34,8 +36,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val configRepo = ConfigRepository(application)
@@ -76,12 +80,18 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            configRepo.configFlow.collect { cfg ->
-                val targetLabel = if (cfg.selectedTargetUri.isNullOrBlank()) {
-                    "Selezionate (cartella corrente)"
-                } else {
-                    storage.resolveTreeDisplayName(Uri.parse(cfg.selectedTargetUri))
-                }
+            configRepo.configFlow
+                .catch { emit(IrisConfig()) }
+                .collect { cfg ->
+                    val targetLabel = if (cfg.selectedTargetUri.isNullOrBlank()) {
+                        "Selezionate (cartella corrente)"
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                storage.resolveTreeDisplayName(Uri.parse(cfg.selectedTargetUri))
+                            }.getOrDefault("Selezionate")
+                        }
+                    }
                 _uiState.update {
                     it.copy(
                         showExifPanel = cfg.exifPanelOpen,
@@ -196,8 +206,15 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun openFolderTree(uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, snackbarNotice = null) }
-            val result = storage.openTree(uri, sortOrder = _uiState.value.sortOrder)
-            handleLocationResult(result)
+            try {
+                val result = storage.openTree(uri, sortOrder = _uiState.value.sortOrder)
+                handleLocationResult(result)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _uiState.update { it.copy(isScanning = false) }
+                showSnackbar(err.message ?: "Errore durante l'apertura della cartella")
+            }
         }
     }
 
@@ -209,8 +226,15 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun openSingleFile(uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, snackbarNotice = null) }
-            val result = storage.openSingleFile(uri, sortOrder = _uiState.value.sortOrder)
-            handleLocationResult(result)
+            try {
+                val result = storage.openSingleFile(uri, sortOrder = _uiState.value.sortOrder)
+                handleLocationResult(result)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _uiState.update { it.copy(isScanning = false) }
+                showSnackbar(err.message ?: "Errore durante l'apertura del file")
+            }
         }
     }
 

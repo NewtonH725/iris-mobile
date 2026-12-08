@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.util.LruCache
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,13 +31,14 @@ import kotlinx.coroutines.withContext
 class ImageCacheManager(
     private val decoder: AndroidImageDecoder,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + exceptionHandler)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val fullDispatcher = Dispatchers.IO.limitedParallelism(4)
+    private val fullDispatcher = Dispatchers.IO.limitedParallelism(2)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val thumbDispatcher = Dispatchers.IO.limitedParallelism(3)
+    private val thumbDispatcher = Dispatchers.IO.limitedParallelism(2)
 
     private val requestEpoch = AtomicLong(0L)
     private var activeSelectionJob: Job? = null
@@ -54,10 +57,10 @@ class ImageCacheManager(
 
     init {
         val maxHeapBytes = Runtime.getRuntime().maxMemory().coerceAtLeast(128L * 1024 * 1024)
-        val fullBudgetKb = ((maxHeapBytes * 0.30).toLong()
-            .coerceIn(64L * 1024 * 1024, 512L * 1024 * 1024) / 1024L).toInt()
+        val fullBudgetKb = ((maxHeapBytes * 0.25).toLong()
+            .coerceIn(48L * 1024 * 1024, 256L * 1024 * 1024) / 1024L).toInt()
         val thumbBudgetKb = ((maxHeapBytes * 0.10).toLong()
-            .coerceIn(16L * 1024 * 1024, 96L * 1024 * 1024) / 1024L).toInt()
+            .coerceIn(16L * 1024 * 1024, 64L * 1024 * 1024) / 1024L).toInt()
 
         fullCache = object : LruCache<Long, DecodedPhoto>(fullBudgetKb) {
             override fun sizeOf(key: Long, value: DecodedPhoto): Int =
@@ -80,9 +83,20 @@ class ImageCacheManager(
         thumbCache.get(key)?.let { return it }
         return withContext(thumbDispatcher) {
             thumbCache.get(key)?.let { return@withContext it }
-            val decoded = decoder.decodeThumbnail(asset, maxEdge) ?: return@withContext null
-            thumbCache.put(key, decoded)
-            decoded
+            try {
+                val decoded = decoder.decodeThumbnail(asset, maxEdge) ?: return@withContext null
+                thumbCache.put(key, decoded)
+                decoded
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: OutOfMemoryError) {
+                thumbCache.evictAll()
+                fullCache.trimToSize(fullCache.maxSize() / 2)
+                System.gc()
+                null
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
@@ -142,15 +156,11 @@ class ImageCacheManager(
 
         if (targets.isEmpty()) return
 
-        activePrefetchJob = scope.launch {
+        activePrefetchJob = scope.launch(fullDispatcher) {
             for (asset in targets) {
                 if (requestEpoch.get() != epoch) break
                 if (fullCache.get(asset.id) != null) continue
-                launch(fullDispatcher) {
-                    if (requestEpoch.get() == epoch && fullCache.get(asset.id) == null) {
-                        decodeAndCacheFull(asset)
-                    }
-                }
+                decodeAndCacheFull(asset)
             }
         }
     }
@@ -175,6 +185,15 @@ class ImageCacheManager(
             fullCache.get(asset.id) ?: decoder.decodeFull(asset)?.also { decoded ->
                 fullCache.put(asset.id, decoded)
             }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: OutOfMemoryError) {
+            thumbCache.evictAll()
+            fullCache.trimToSize(fullCache.maxSize() / 2)
+            System.gc()
+            null
+        } catch (_: Throwable) {
+            null
         } finally {
             inFlightMutex.withLock {
                 inFlightFullIds.remove(asset.id)

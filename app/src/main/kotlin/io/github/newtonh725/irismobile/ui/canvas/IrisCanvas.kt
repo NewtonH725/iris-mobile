@@ -214,6 +214,7 @@ fun IrisCanvas(
     onZoomStateChanged: (scale: Float, fitScale: Float, isFitMode: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
     val imageBitmap: ImageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
     val viewConfig = LocalViewConfiguration.current
     val scope = rememberCoroutineScope()
@@ -417,6 +418,7 @@ fun IrisCanvas(
             },
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            if (bitmap.isRecycled) return@Canvas
             val imgW = imageBitmap.width.toFloat()
             val imgH = imageBitmap.height.toFloat()
             if (imgW <= 0f || imgH <= 0f) return@Canvas

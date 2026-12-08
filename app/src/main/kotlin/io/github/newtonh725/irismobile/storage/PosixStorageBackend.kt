@@ -24,11 +24,20 @@ class PosixStorageBackend(private val context: Context) {
         if (!isAllFilesAccessGranted()) return null
         if (treeUri.scheme == "file") {
             val f = treeUri.path?.let(::File)
-            return f?.takeIf { it.exists() && it.isDirectory && it.canRead() }
+            return f?.takeIf { isReadablePosixDirectory(it) }
         }
         if (treeUri.authority != EXTERNAL_STORAGE_AUTHORITY) return null
         val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
-        return resolveExternalStorageDocId(docId)?.takeIf { it.exists() && it.isDirectory && it.canRead() }
+        return resolveExternalStorageDocId(docId)?.takeIf { isReadablePosixDirectory(it) }
+    }
+
+    private fun isReadablePosixDirectory(dir: File): Boolean {
+        if (!dir.exists() || !dir.isDirectory || !dir.canRead()) return false
+        val children = runCatching { dir.listFiles() }.getOrNull() ?: return false
+        val sampleFile = children.firstOrNull { it.isFile && !it.isHidden } ?: return true
+        return runCatching {
+            RandomAccessFile(sampleFile, "r").use { true }
+        }.getOrDefault(false)
     }
 
     fun resolveSingleFileUri(fileUri: Uri): File? {

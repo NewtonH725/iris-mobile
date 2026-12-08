@@ -123,4 +123,20 @@ class FolderScannerTest {
         assertEquals(listOf("A", "C"), list.filter { it.matches(FilterMode.MIN_RATING_3) }.map { it.stem })
         assertEquals(listOf("A"), list.filter { it.matches(FilterMode.RATING_5) }.map { it.stem })
     }
+
+    @Test
+    fun ignoresHiddenAndAppleDoubleFilesOnSdCards() {
+        val entries = listOf(
+            SimplePhotoFileEntry("._DSCF0001.JPG", "/sd/._DSCF0001.JPG", sizeBytes = 4096),
+            SimplePhotoFileEntry("._DSCF0001.RAF", "/sd/._DSCF0001.RAF", sizeBytes = 4096),
+            SimplePhotoFileEntry(".trashed-170000-IMG_01.jpg", "/sd/.trashed-170000-IMG_01.jpg", sizeBytes = 100_000),
+            SimplePhotoFileEntry(".DS_Store", "/sd/.DS_Store", sizeBytes = 6148),
+            SimplePhotoFileEntry("DSCF0001.JPG", "/sd/DSCF0001.JPG", sizeBytes = 8_000_000),
+            SimplePhotoFileEntry("DSCF0001.RAF", "/sd/DSCF0001.RAF", sizeBytes = 40_000_000),
+        )
+        val assets = FolderScanner.scan(entries, SortOrder.NATURAL_NAME)
+        assertEquals(1, assets.size)
+        assertEquals("DSCF0001", assets[0].stem)
+        assertEquals(AssetKind.RAW_PLUS_JPG, assets[0].kind)
+    }
 }
