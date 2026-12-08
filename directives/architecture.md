@@ -1,0 +1,30 @@
+# Direttiva: Architettura di Iris Mobile
+
+## Obiettivo
+Definire e preservare l'architettura modulare di **Iris Mobile**, replicando al 100% le regole funzionali di Iris Desktop v1.4.0 mantenendo la portabilità Kotlin Multiplatform (KMP).
+
+## Struttura Moduli
+- **`:core-photo`** (`kotlin("jvm")`, zero dipendenze Android/AndroidX):
+  - `core/model`: modelli immutabili (`PhotoAsset`, `AssetKind`, `PickFlag`, `CullingMetadata`, `ExifInfo`, `SortOrder`, `FilterMode`, `FileRef`).
+  - `core/io`: astrazioni I/O pure (`RandomAccessSource`, `PhotoFileEntry`, `ByteArrayRandomAccessSource`) disaccoppiate da `java.io.File` / SAF `ParcelFileDescriptor`.
+  - `core/scanner`: `FolderScanner` con raggruppamento `RAW+JPG+XMP` (12 estensioni RAW, 4 standard, doppio formato XMP Lightroom + Darktable) e ordinamento naturale (`BigInteger` senza overflow, tie-breaker su lunghezza).
+  - `core/raw`: estrattori binari zero-demosaic (`RafFastPath`, `Cr3PreviewExtractor`, `TiffPreviewExtractor`, `JpegHeaderInspector`, `PreviewExtractor`) con soglia `MIN_PREVIEW_LONG_EDGE = 800`.
+  - `core/exif`: `ExifSanitizer` (troncamento `NUL`, pulizia caratteri di controllo Viltrox/Fujifilm, formattazione pill EXIF e dimensioni file).
+  - `core/histogram`: `HistogramEngine` con formula intera Rec.709 e normalizzazione anti-spike sui bin interni `1..254`.
+  - `core/xmp`: `XmpCodec` non distruttivo per lettura/aggiornamento `xmp:Rating` e `digiKam:PickLabel` preservando verbatim `crs:*`, `darktable:*` e tag preesistenti.
+  - `core/culling`: `CollisionResolver` (`SkipIdentical` / `_1.._9999` / guardia stessa directory) e `UndoManager` LIFO a 30 livelli.
+- **`:app`** (Android Application):
+  - `minSdk = 31`, `targetSdk = 35`, `compileSdk = 35`.
+  - Namespace: `io.github.newtonh725.irismobile`.
+  - Dipende da `project(":core-photo")`.
+  - Zero NDK/C++, zero permessi `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`.
+
+## Invarianti & Vincoli
+1. **Zero import `android.*` / `androidx.*` in `:core-photo`**: verificato staticamente e tramite compilazione pura `kotlin("jvm")`.
+2. **Parsing difensivo**: tutti gli estrattori binari validano offset e lunghezze prima di allocare buffer (prevenzione OOM su file corrotti o troncati) e non propagano eccezioni non gestite.
+3. **Priorità estrazione preview**:
+   1. `JPG/PNG/WebP` diretto per `RAW_PLUS_JPG` e `JPG_ONLY`.
+   2. `RafFastPath` per `.raf`.
+   3. `Cr3PreviewExtractor` per `.cr3`.
+   4. `TiffPreviewExtractor` per tutti gli altri RAW (IFD0, IFD1, SubIFDs, ExifIFD).
+   5. `PreviewResult.RequiresPlatformFallback` se nessun JPEG `>= 800 px` è presente.

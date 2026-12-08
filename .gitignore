@@ -1,0 +1,29 @@
+# Temporary & DOE intermediate artifacts
+.tmp/
+
+# Secrets & credentials
+.env
+.env.*
+credentials.json
+token.json
+
+# Local environment & IDE
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Gradle & Build outputs
+.gradle/
+**/build/
+build/
+
+# Signing & Android binaries
+*.keystore
+*.jks
+*.apk
+*.aab
+*.ap_
+
+# Logs
+*.log
