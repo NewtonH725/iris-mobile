@@ -1,19 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Pure offline gallery & culling app: no location permissions -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
 
     <application
         android:allowBackup="false"
         android:label="@string/app_name"
+        android:largeHeap="true"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+            android:exported="true"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/x-fuji-raf" />
+                <data android:mimeType="image/x-adobe-dng" />
+                <data android:mimeType="image/x-sony-arw" />
+                <data android:mimeType="image/x-nikon-nef" />
+                <data android:mimeType="image/x-canon-cr2" />
+                <data android:mimeType="image/x-canon-cr3" />
+                <data android:mimeType="image/x-olympus-orf" />
+                <data android:mimeType="image/x-panasonic-rw2" />
+                <data android:mimeType="image/x-pentax-pef" />
+                <data android:mimeType="image/x-samsung-srw" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.raf" />
+                <data android:pathPattern=".*\\.RAF" />
+                <data android:pathPattern=".*\\.dng" />
+                <data android:pathPattern=".*\\.DNG" />
+                <data android:pathPattern=".*\\.arw" />
+                <data android:pathPattern=".*\\.ARW" />
+                <data android:pathPattern=".*\\.nef" />
+                <data android:pathPattern=".*\\.NEF" />
+                <data android:pathPattern=".*\\.cr2" />
+                <data android:pathPattern=".*\\.CR2" />
+                <data android:pathPattern=".*\\.cr3" />
+                <data android:pathPattern=".*\\.CR3" />
+                <data android:pathPattern=".*\\.orf" />
+                <data android:pathPattern=".*\\.ORF" />
+                <data android:pathPattern=".*\\.rw2" />
+                <data android:pathPattern=".*\\.RW2" />
+                <data android:pathPattern=".*\\.pef" />
+                <data android:pathPattern=".*\\.PEF" />
+                <data android:pathPattern=".*\\.srw" />
+                <data android:pathPattern=".*\\.SRW" />
             </intent-filter>
         </activity>
     </application>

@@ -13,11 +13,14 @@ Definire e preservare l'architettura modulare di **Iris Mobile**, replicando al 
   - `core/histogram`: `HistogramEngine` con formula intera Rec.709 e normalizzazione anti-spike sui bin interni `1..254`.
   - `core/xmp`: `XmpCodec` non distruttivo per lettura/aggiornamento `xmp:Rating` e `digiKam:PickLabel` preservando verbatim `crs:*`, `darktable:*` e tag preesistenti.
   - `core/culling`: `CollisionResolver` (`SkipIdentical` / `_1.._9999` / guardia stessa directory) e `UndoManager` LIFO a 30 livelli.
-- **`:app`** (Android Application):
-  - `minSdk = 31`, `targetSdk = 35`, `compileSdk = 35`.
+- **`:app`** (Android Application — Jetpack Compose Material 3 Dark):
+  - `minSdk = 31`, `targetSdk = 35`, `compileSdk = 35`, `android:largeHeap="true"`.
   - Namespace: `io.github.newtonh725.irismobile`.
   - Dipende da `project(":core-photo")`.
   - Zero NDK/C++, zero permessi `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`.
+  - `storage/`: backend ibrido `PosixStorageBackend` (accesso diretto quando `MANAGE_EXTERNAL_STORAGE` è attivo e l'URI mappa a `/storage/...`) + fallback trasparente `SafStorageBackend` (`DocumentsContract` + `FileChannel`) e persistenza DataStore via `AndroidPhotoStorage`.
+  - `decoder/`: `AndroidImageDecoder` (zero-demosaic + fallback Android 12+ `ImageDecoder` con `ALLOCATOR_SOFTWARE` per RAW senza preview >= 800px, rotazione EXIF `2..8`, profilo colore ICC, campionamento istogramma `< 2 ms`) + `ImageCacheManager` (doppia `LruCache` 30%/10% heap, `requestEpoch` anti-stale, prefetch predittivo `N+1, N+2, N+3, N-1, N-2`, soglia spinner `120 ms`).
+  - `ui/`: tema scuro Iris (`IrisTheme`), `IrisViewModel`, canvas GPU `IrisCanvas` (scale 1:1 display pixel, press-and-hold 160 ms, doppio tap, pinch con snap magnetico, swipe orizzontale, rotella mouse), `IrisZoomBar` logaritmica, `HistogramView` (4 stop, R/G/B 36%, Luma 78%), pannello adattivo 2-pane `ExifSidebarPane` (tablet `Expanded >= 840.dp`) / `ExifBottomSheet` (phone), `ExifCullingPill` e `IrisMainScreen` con Fullscreen borderless (`WindowInsetsControllerCompat`).
 
 ## Invarianti & Vincoli
 1. **Zero import `android.*` / `androidx.*` in `:core-photo`**: verificato staticamente e tramite compilazione pura `kotlin("jvm")`.

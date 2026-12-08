@@ -5,7 +5,7 @@ Garantire che ogni modifica superi in modo deterministico test unitari JVM (`:co
 
 ## Prerequisiti Ambientali
 - JDK compatibile con Gradle / AGP (verificato con Android Studio JBR / OpenJDK 25 con target bytecode JVM 17).
-- Toolchain Gradle verificata: Gradle `9.5.0`, AGP `9.3.1` (Kotlin built-in su `:app`, non applicare `org.jetbrains.kotlin.android`), Kotlin `2.2.10` con `explicitApi()` su `:core-photo`.
+- Toolchain Gradle verificata: Gradle `9.5.0`, AGP `9.3.1` (Kotlin built-in su `:app`, non applicare `org.jetbrains.kotlin.android`), Kotlin `2.2.10` con `kotlin.plugin.compose` su `:app` (`compose-bom = 2025.09.00`) e `explicitApi()` su `:core-photo`.
 - Android SDK con `platforms;android-35` e `build-tools` installati (`ANDROID_HOME` impostato o `local.properties` generato automaticamente in locale).
 - Wrapper Gradle (`./gradlew`) configurato nella root del repository.
 
