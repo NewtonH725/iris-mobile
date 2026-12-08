@@ -59,3 +59,4 @@ In locale o in assenza delle variabili d'ambiente `IRIS_KEYSTORE_*`, `app/build.
 - Non pubblicare mai un APK se `:app:lintDebug`, `:core-photo:test` o `:app:testDebugUnitTest` falliscono.
 - Verificare sempre che `AndroidManifest.xml` non contenga permessi di localizzazione (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`) prima del rilascio.
 - I nomi asset `iris-mobile-release.apk` e `iris-mobile-release.apk.sha256` non vanno cambiati senza aggiornare contestualmente `GitHubUpdater.kt`.
+- In CI (`.github/workflows/release.yml`), non usare `android-actions/setup-android@v3` senza pacchetti espliciti (tenta `sdkmanager tools`, pacchetto rimosso da Google SDK): invocare direttamente `sdkmanager` per `platform-tools`, `platforms;android-35` e `build-tools;35.0.0`.
