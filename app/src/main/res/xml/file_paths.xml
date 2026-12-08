@@ -7,6 +7,9 @@
         name="root_storage"
         path="storage/" />
     <cache-path
+        name="apk_updates"
+        path="updates/" />
+    <cache-path
         name="cache_files"
         path="." />
     <files-path

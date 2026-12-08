@@ -8,19 +8,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.FileCopy
-import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
@@ -28,6 +26,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -43,14 +42,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.newtonh725.irismobile.R
 import io.github.newtonh725.irismobile.core.exif.ExifSanitizer
 import io.github.newtonh725.irismobile.core.model.FilterMode
 import io.github.newtonh725.irismobile.core.model.SortOrder
 import io.github.newtonh725.irismobile.storage.TrashStats
+import io.github.newtonh725.irismobile.ui.dialogs.AboutDialog
+import io.github.newtonh725.irismobile.ui.dialogs.GuideDialog
+import io.github.newtonh725.irismobile.ui.dialogs.ShortcutsDialog
 import io.github.newtonh725.irismobile.ui.state.ActiveDialog
 import io.github.newtonh725.irismobile.ui.state.FilterCounts
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
@@ -67,9 +71,10 @@ fun FilterMenuButton(
     Box {
         IconButton(onClick = { expanded = true }) {
             Icon(
-                imageVector = Icons.Rounded.FilterAlt,
+                painter = painterResource(R.drawable.ic_funnel_symbolic),
                 contentDescription = "Filtra foto",
                 tint = if (isActive) IrisColors.AccentYellow else IrisColors.TextPrimary,
+                modifier = Modifier.size(20.dp),
             )
         }
 
@@ -136,7 +141,7 @@ fun SelectedActionsMenuButton(
     Box {
         IconButton(onClick = { expanded = true }) {
             Icon(
-                imageVector = Icons.Rounded.DriveFileMove,
+                imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
                 contentDescription = "Azioni Selezionate/",
                 tint = IrisColors.AccentYellow,
             )
@@ -190,7 +195,7 @@ fun SelectedActionsMenuButton(
             )
             DropdownMenuItem(
                 text = { Text("Sposta corrente (Shift+M)", color = IrisColors.TextPrimary) },
-                leadingIcon = { Icon(Icons.Rounded.DriveFileMove, null, tint = IrisColors.TextSecondary) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, tint = IrisColors.TextSecondary) },
                 enabled = hasCurrentAsset,
                 onClick = {
                     expanded = false
@@ -242,6 +247,7 @@ fun OverflowMenuButton(
     onSetAutoHideTopBarFullscreen: (Boolean) -> Unit,
     onSetShowThumbCullingRail: (Boolean) -> Unit,
     onSetCheckUpdatesOnStartup: (Boolean) -> Unit,
+    onCheckForUpdates: () -> Unit,
     onOpenDialog: (ActiveDialog) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -294,7 +300,7 @@ fun OverflowMenuButton(
             )
             DropdownMenuItem(
                 text = { Text("Seleziona cartella SELEZIONATE…", color = IrisColors.TextPrimary) },
-                leadingIcon = { Icon(Icons.Rounded.DriveFileMove, null, tint = IrisColors.TextSecondary) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, tint = IrisColors.TextSecondary) },
                 onClick = {
                     expanded = false
                     onSelectTargetFolder()
@@ -419,6 +425,14 @@ fun OverflowMenuButton(
                 },
             )
             DropdownMenuItem(
+                text = { Text("Controlla aggiornamenti", color = IrisColors.TextPrimary) },
+                leadingIcon = { Icon(Icons.Rounded.SystemUpdate, null, tint = IrisColors.TextSecondary) },
+                onClick = {
+                    expanded = false
+                    onCheckForUpdates()
+                },
+            )
+            DropdownMenuItem(
                 text = { Text("Informazioni su Iris", color = IrisColors.TextPrimary) },
                 leadingIcon = { Icon(Icons.Rounded.Info, null, tint = IrisColors.TextSecondary) },
                 onClick = {
@@ -474,109 +488,8 @@ fun IrisDialogs(
             )
         }
 
-        ActiveDialog.GUIDE -> {
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                containerColor = IrisColors.SurfaceCard,
-                titleContentColor = IrisColors.TextPrimary,
-                textContentColor = IrisColors.TextSecondary,
-                title = { Text("Guida rapida — Iris Mobile", fontWeight = FontWeight.SemiBold) },
-                text = {
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("• Storage Ibrido: lettura POSIX istantanea con Accesso a tutti i file, oppure SAF su schede SD/USB-C.")
-                        Text("• Zero-demosaic: anteprime istantanee estratte da RAF, CR3 e TIFF/IFD, con fallback Android 12+.")
-                        Text("• Zoom 100%: tieni premuto 160 ms (con pan al trascinamento) o doppio tap per 1:1 reale.")
-                        Text("• Culling non distruttivo: stelle e Pick/Scarta salvati atomicamente nei sidecar .xmp compatibili Lightroom/digiKam.")
-                        Text("• Cestino sicuro: Canc sposta la coppia RAW+JPG+XMP in .iris_trash/ con Annulla per 30 livelli.")
-                        Text("• Selezionate/: copia o sposta singoli scatti o batch Picked / ★ ≥ 3 evitando duplicati per dimensione byte.")
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = onDismiss) {
-                        Text("Chiudi", color = IrisColors.AccentYellow)
-                    }
-                },
-            )
-        }
-
-        ActiveDialog.SHORTCUTS -> {
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                containerColor = IrisColors.SurfaceCard,
-                titleContentColor = IrisColors.TextPrimary,
-                textContentColor = IrisColors.TextSecondary,
-                title = { Text("Scorciatoie da tastiera", fontWeight = FontWeight.SemiBold) },
-                text = {
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        ShortcutLine("→ / PagGiù / Spazio", "Foto successiva")
-                        ShortcutLine("← / PagSu", "Foto precedente")
-                        ShortcutLine("Home / Fine", "Prima / Ultima foto")
-                        ShortcutLine("Ctrl+O / Ctrl+Shift+O", "Apri foto / Apri cartella")
-                        ShortcutLine("G", "Vista Griglia ↔ Singola")
-                        ShortcutLine("B", "Mostra / Nascondi Filmstrip")
-                        ShortcutLine("Z", "Zoom Fit ↔ 100%")
-                        ShortcutLine("I", "Pannello EXIF & Istogramma")
-                        ShortcutLine("Tab", "Mostra / Nascondi pillola info")
-                        ShortcutLine("F11 / F", "Schermo intero")
-                        ShortcutLine("Esc", "Esci Fullscreen / Torna in Griglia")
-                        ShortcutLine("Ctrl++ / Ctrl+-", "Dimensione miniature griglia")
-                        ShortcutLine("P / X / U", "Pick / Scarta / Rimuovi flag")
-                        ShortcutLine("1..5 / 0", "Valutazione stelle / Azzera")
-                        ShortcutLine("Canc", "Sposta coppia in .iris_trash/")
-                        ShortcutLine("Shift+C / Shift+M", "Copia / Sposta in Selezionate/")
-                        ShortcutLine("Ctrl+Z", "Annulla (fino a 30 livelli)")
-                        ShortcutLine("F1 / ?", "Guida / Scorciatoie")
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = onDismiss) {
-                        Text("Chiudi", color = IrisColors.AccentYellow)
-                    }
-                },
-            )
-        }
-
-        ActiveDialog.ABOUT -> {
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                containerColor = IrisColors.SurfaceCard,
-                titleContentColor = IrisColors.TextPrimary,
-                textContentColor = IrisColors.TextSecondary,
-                title = { Text("Informazioni su Iris", fontWeight = FontWeight.SemiBold) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Iris Mobile v0.1.0", color = IrisColors.TextPrimary, fontWeight = FontWeight.Medium)
-                        Text("Visualizzatore RAW ad alte prestazioni e culling tool 100% Pure Kotlin.")
-                        Spacer(Modifier.height(4.dp))
-                        Text("Repository: NewtonH725/iris-mobile", fontSize = 12.sp)
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = onDismiss) {
-                        Text("Chiudi", color = IrisColors.AccentYellow)
-                    }
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ShortcutLine(keys: String, desc: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(keys, color = IrisColors.AccentYellow, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.width(12.dp))
-        Text(desc, color = IrisColors.TextPrimary, fontSize = 12.sp)
+        ActiveDialog.GUIDE -> GuideDialog(onDismiss = onDismiss)
+        ActiveDialog.SHORTCUTS -> ShortcutsDialog(onDismiss = onDismiss)
+        ActiveDialog.ABOUT -> AboutDialog(onDismiss = onDismiss)
     }
 }

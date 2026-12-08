@@ -6,6 +6,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,10 +37,11 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Photo
-import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.ui.res.painterResource
+import io.github.newtonh725.irismobile.R
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,6 +86,9 @@ import io.github.newtonh725.irismobile.ui.components.OverflowMenuButton
 import io.github.newtonh725.irismobile.ui.components.SelectedActionsMenuButton
 import io.github.newtonh725.irismobile.ui.components.ThumbCullingLeftRail
 import io.github.newtonh725.irismobile.ui.components.ThumbCullingRightRail
+import io.github.newtonh725.irismobile.ui.dialogs.UnknownAppSourcesPermissionDialog
+import io.github.newtonh725.irismobile.ui.dialogs.UpdateAvailableDialog
+import io.github.newtonh725.irismobile.ui.dialogs.UpdateDownloadProgressDialog
 import io.github.newtonh725.irismobile.ui.input.IrisShortcutActions
 import io.github.newtonh725.irismobile.ui.input.handleIrisKeyEvent
 import io.github.newtonh725.irismobile.ui.state.ActiveDialog
@@ -144,6 +149,11 @@ fun IrisMainScreen(
     onOpenDialog: (ActiveDialog) -> Unit,
     onDismissDialog: () -> Unit,
     onDismissSnackbar: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onDismissAvailableUpdate: () -> Unit,
+    onInstallUpdateNow: () -> Unit,
+    onOpenUnknownSourcesSettings: () -> Unit,
+    onDismissUnknownSourcesDialog: () -> Unit,
 ) {
     val isExpandedTablet = widthSizeClass == WindowWidthSizeClass.Expanded
     val canvasController = remember { IrisCanvasController() }
@@ -204,6 +214,9 @@ fun IrisMainScreen(
                 onReopenLastFolder = onReopenLastFolder,
                 onOpenSinglePhoto = onOpenSinglePhoto,
                 onRequestAllFilesAccess = onRequestAllFilesAccess,
+                onOpenGuide = { onOpenDialog(ActiveDialog.GUIDE) },
+                onCheckForUpdates = onCheckForUpdates,
+                onOpenAbout = { onOpenDialog(ActiveDialog.ABOUT) },
             )
         } else {
             Row(modifier = Modifier.fillMaxSize()) {
@@ -454,6 +467,7 @@ fun IrisMainScreen(
                     onSetAutoHideTopBarFullscreen = onSetAutoHideTopBarFullscreen,
                     onSetShowThumbCullingRail = onSetShowThumbCullingRail,
                     onSetCheckUpdatesOnStartup = onSetCheckUpdatesOnStartup,
+                    onCheckForUpdates = onCheckForUpdates,
                     onOpenDialog = onOpenDialog,
                 )
             }
@@ -465,6 +479,28 @@ fun IrisMainScreen(
             onDismiss = onDismissDialog,
             onConfirmEmptyTrash = onConfirmEmptyTrash,
         )
+
+        state.availableUpdate?.let { release ->
+            UpdateAvailableDialog(
+                release = release,
+                onDismiss = onDismissAvailableUpdate,
+                onInstallNow = onInstallUpdateNow,
+            )
+        }
+
+        if (state.isDownloadingUpdate) {
+            UpdateDownloadProgressDialog(
+                progress = state.updateDownloadProgress,
+                versionName = state.updateDownloadingVersion,
+            )
+        }
+
+        if (state.needsInstallPackagesPermission) {
+            UnknownAppSourcesPermissionDialog(
+                onDismiss = onDismissUnknownSourcesDialog,
+                onOpenSettings = onOpenUnknownSourcesSettings,
+            )
+        }
 
         state.snackbarNotice?.let { notice ->
             Snackbar(
@@ -504,6 +540,9 @@ private fun IrisEmptyState(
     onReopenLastFolder: () -> Unit,
     onOpenSinglePhoto: () -> Unit,
     onRequestAllFilesAccess: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onOpenAbout: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -518,17 +557,16 @@ private fun IrisEmptyState(
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(84.dp)
                     .clip(CircleShape)
                     .background(IrisColors.SurfaceCard)
                     .border(1.dp, IrisColors.BorderSubtle, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.PhotoCamera,
-                    contentDescription = null,
-                    tint = IrisColors.AccentYellow,
-                    modifier = Modifier.size(34.dp),
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = "Iris",
+                    modifier = Modifier.size(80.dp),
                 )
             }
 
@@ -620,6 +658,21 @@ private fun IrisEmptyState(
                     }
                 }
             }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onOpenGuide) {
+                    Text("Guida", color = IrisColors.TextSecondary, fontSize = 12.sp)
+                }
+                TextButton(onClick = onCheckForUpdates) {
+                    Text("Aggiornamenti", color = IrisColors.TextSecondary, fontSize = 12.sp)
+                }
+                TextButton(onClick = onOpenAbout) {
+                    Text("Info", color = IrisColors.TextSecondary, fontSize = 12.sp)
+                }
+            }
         }
     }
 }
@@ -651,6 +704,7 @@ private fun IrisTopAppBarOverlay(
     onSetAutoHideTopBarFullscreen: (Boolean) -> Unit,
     onSetShowThumbCullingRail: (Boolean) -> Unit,
     onSetCheckUpdatesOnStartup: (Boolean) -> Unit,
+    onCheckForUpdates: () -> Unit,
     onOpenDialog: (ActiveDialog) -> Unit,
 ) {
     val asset = state.currentAsset
@@ -841,6 +895,7 @@ private fun IrisTopAppBarOverlay(
                 onSetAutoHideTopBarFullscreen = onSetAutoHideTopBarFullscreen,
                 onSetShowThumbCullingRail = onSetShowThumbCullingRail,
                 onSetCheckUpdatesOnStartup = onSetCheckUpdatesOnStartup,
+                onCheckForUpdates = onCheckForUpdates,
                 onOpenDialog = onOpenDialog,
             )
         }

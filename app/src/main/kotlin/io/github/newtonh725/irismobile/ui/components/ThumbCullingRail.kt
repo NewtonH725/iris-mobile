@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -82,7 +82,7 @@ fun ThumbCullingRightRail(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         RailActionButton(
-            icon = Icons.Rounded.DriveFileMove,
+            icon = Icons.AutoMirrored.Rounded.DriveFileMove,
             contentDescription = "Copia in Selezionate/",
             tint = IrisColors.AccentYellow,
             containerColor = IrisColors.PillBg,

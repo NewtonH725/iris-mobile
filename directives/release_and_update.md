@@ -1,22 +1,61 @@
 # Direttiva: Rilascio e Aggiornamenti
 
 ## Obiettivo
-Definire il processo standard per versioning, tag Git, firma APK e pubblicazione su GitHub Releases per `NewtonH725/iris-mobile`.
+Definire il processo standard per versioning, firma persistente APK, tag Git, pubblicazione su GitHub Releases e verifica auto-updater per `NewtonH725/iris-mobile`.
 
 ## Versioning
 - Semantic Versioning (`MAJOR.MINOR.PATCH`), sincronizzato in `app/build.gradle.kts` (`versionName` e `versionCode` monotonicamente crescente).
 - Fase 1 bootstrap: `versionName = "0.1.0"`, `versionCode = 1`.
+- Rilascio iniziale completo: `versionName = "1.0.0"`, `versionCode = 1`.
+
+## Firma APK Coerente per Aggiornamenti In-Place
+Android consente l'aggiornamento in-place (`Intent.ACTION_VIEW` / Package Installer) **solo se il nuovo APK è firmato con la stessa identica chiave crittografica** dell'APK installato sul dispositivo.
+
+> [!IMPORTANT]
+> Il keystore di release va generato **una sola volta** localmente, salvato al sicuro (mai committato su Git: `*.keystore` e `*.jks` sono esclusi in `.gitignore`) e caricato nei GitHub Repository Secrets.
+
+Comando una-tantum per generare il keystore release:
+```bash
+keytool -genkeypair -v \
+  -keystore iris-mobile-release.jks \
+  -alias iris-mobile \
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Codifica Base64 e secrets richiesti su GitHub (`Settings → Secrets and variables → Actions`):
+- `IRIS_MOBILE_KEYSTORE_BASE64`: output di `base64 -w 0 iris-mobile-release.jks`
+- `IRIS_KEYSTORE_PASSWORD`: password del keystore
+- `IRIS_KEY_ALIAS`: alias della chiave (es. `iris-mobile`)
+- `IRIS_KEY_PASSWORD`: password della chiave
+
+In locale o in assenza delle variabili d'ambiente `IRIS_KEYSTORE_*`, `app/build.gradle.kts` ripiega sulla firma `debug` solo per permettere la compilazione locale; in produzione su CI/CD è obbligatorio avere tutti e 4 i secret configurati.
 
 ## Checklist Pre-Rilascio
 1. Verificare working tree pulito (`git status`) e assenza di file temporanei tracciati in `.tmp/` o segreti.
-2. Eseguire `python3 execution/verify_android_build.py` e confermare 100% verde.
-3. Aggiornare `directives/` se la release introduce modifiche architetturali o nuovi requisiti di permessi/SDK.
+2. Aggiornare `versionName` e incrementare `versionCode` in `app/build.gradle.kts`.
+3. Eseguire `python3 execution/verify_android_build.py` e confermare 100% verde.
+4. Aggiornare `directives/` se la release introduce modifiche architetturali o nuovi requisiti di permessi/SDK.
 
-## Pubblicazione (Fasi successive alla Fase 1)
-1. Creare tag annotato `v<versionName>` su `main`.
-2. Generare APK release firmato (mai committare `*.keystore` o `*.jks`) e calcolare SHA-256 (`sha256sum`).
-3. Pubblicare su GitHub Releases tramite `gh release create` allegando APK e file `.sha256`.
+## Pubblicazione Automatica (CI/CD & `prepare_release.py`)
+1. Eseguire lo script canonico di rilascio:
+   ```bash
+   python3 execution/prepare_release.py
+   ```
+   Lo script verifica il working tree, riesegue `verify_android_build.py`, crea il tag annotato `v<versionName>` e fa push su `origin main --follow-tags`.
+2. Il workflow `.github/workflows/release.yml` si avvia sul tag `v*.*.*`, compila `:app:assembleRelease` firmato, rinomina in `.tmp/iris-mobile-release.apk`, genera `.tmp/iris-mobile-release.apk.sha256` (`<sha256>  iris-mobile-release.apk`) e pubblica su GitHub Releases.
+3. In alternativa, per pubblicare manualmente da locale con `gh` CLI e keystore configurato in env:
+   ```bash
+   python3 execution/prepare_release.py --local-release
+   ```
+
+## Flusso Auto-Updater In-App (`GitHubUpdater` + `ApkInstaller`)
+- Controllo automatico all'avvio (se `checkUpdatesOnStartup == true`) e manuale dal menu (`Controlla aggiornamenti`).
+- Query `GET https://api.github.com/repos/NewtonH725/iris-mobile/releases/latest` (timeout 5s).
+- Download streaming a blocchi da 64 KB (timeout 120s) in `cacheDir/updates/iris-mobile-release.apk`.
+- **Verifica SHA-256 obbligatoria**: confronta lo SHA-256 reale con `iris-mobile-release.apk.sha256`; in caso di mismatch o formato non valido elimina immediatamente l'APK.
+- Richiede consenso `REQUEST_INSTALL_PACKAGES` se mancante e avvia Package Installer via `FileProvider`.
 
 ## Casi Limite
-- Non pubblicare mai un APK se `:app:lintDebug` o `:core-photo:test` falliscono.
+- Non pubblicare mai un APK se `:app:lintDebug`, `:core-photo:test` o `:app:testDebugUnitTest` falliscono.
 - Verificare sempre che `AndroidManifest.xml` non contenga permessi di localizzazione (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`) prima del rilascio.
+- I nomi asset `iris-mobile-release.apk` e `iris-mobile-release.apk.sha256` non vanno cambiati senza aggiornare contestualmente `GitHubUpdater.kt`.

@@ -23,6 +23,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.newtonh725.irismobile.ui.screen.IrisMainScreen
 import io.github.newtonh725.irismobile.ui.state.IrisViewModel
 import io.github.newtonh725.irismobile.ui.theme.IrisTheme
+import io.github.newtonh725.irismobile.updater.ApkInstaller
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val viewModel: IrisViewModel by viewModels()
@@ -67,6 +69,12 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(state.isFullscreen) {
                 applyFullscreenSystemBars(state.isFullscreen)
+            }
+
+            LaunchedEffect(Unit) {
+                viewModel.installApkEvents.collect { apkFile ->
+                    launchApkInstall(apkFile)
+                }
             }
 
             IrisTheme {
@@ -119,6 +127,11 @@ class MainActivity : ComponentActivity() {
                     onOpenDialog = viewModel::openDialog,
                     onDismissDialog = viewModel::dismissDialog,
                     onDismissSnackbar = viewModel::dismissSnackbar,
+                    onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                    onDismissAvailableUpdate = viewModel::dismissAvailableUpdate,
+                    onInstallUpdateNow = viewModel::startUpdateDownloadAndInstall,
+                    onOpenUnknownSourcesSettings = { openUnknownSourcesSettings() },
+                    onDismissUnknownSourcesDialog = viewModel::dismissUnknownSourcesDialog,
                 )
             }
         }
@@ -171,6 +184,23 @@ class MainActivity : ComponentActivity() {
         )
         runCatching { startActivity(packageIntent) }.onFailure {
             runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+        }
+    }
+
+    private fun openUnknownSourcesSettings() {
+        runCatching { startActivity(ApkInstaller.buildUnknownSourcesSettingsIntent(this)) }.onFailure {
+            viewModel.showSnackbar("Apri manualmente Impostazioni → Installa app sconosciute")
+        }
+    }
+
+    private fun launchApkInstall(apkFile: File) {
+        val intent = ApkInstaller.buildInstallApkIntent(this, apkFile)
+        if (intent == null) {
+            viewModel.showSnackbar("APK di aggiornamento non trovato")
+            return
+        }
+        runCatching { startActivity(intent) }.onFailure {
+            viewModel.showSnackbar("Impossibile avviare il programma di installazione Android")
         }
     }
 }

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.newtonh725.irismobile.BuildConfig
 import io.github.newtonh725.irismobile.core.culling.UndoAction
 import io.github.newtonh725.irismobile.core.culling.UndoManager
 import io.github.newtonh725.irismobile.core.model.CullingMetadata
@@ -21,11 +22,17 @@ import io.github.newtonh725.irismobile.storage.AndroidPhotoStorage
 import io.github.newtonh725.irismobile.storage.ConfigRepository
 import io.github.newtonh725.irismobile.storage.IrisConfig
 import io.github.newtonh725.irismobile.storage.OpenedLocation
+import io.github.newtonh725.irismobile.updater.ApkInstaller
+import io.github.newtonh725.irismobile.updater.GitHubUpdater
+import io.github.newtonh725.irismobile.updater.UpdateCheckResult
 import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -44,6 +51,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private var fullscreenHideJob: Job? = null
     private var topBarHideJob: Job? = null
     private var snackbarDismissJob: Job? = null
+    private var startupUpdateCheckDone = false
+    private var pendingInstallApkFile: File? = null
+
+    private val _installApkEvents = MutableSharedFlow<File>(extraBufferCapacity = 1)
+    val installApkEvents: SharedFlow<File> = _installApkEvents.asSharedFlow()
 
     private val _uiState = MutableStateFlow(
         IrisUiState(hasAllFilesAccess = storage.isAllFilesAccessGranted()),
@@ -51,6 +63,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<IrisUiState> = _uiState.asStateFlow()
 
     init {
+        GitHubUpdater.cleanupResidualUpdates(application.cacheDir)
+
         viewModelScope.launch {
             cacheManager.currentPhoto.collect { photo ->
                 _uiState.update { it.copy(currentPhoto = photo) }
@@ -81,12 +95,102 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                         lastOpenedFolderUri = cfg.lastOpenedFolderUri,
                     )
                 }
+                if (!startupUpdateCheckDone) {
+                    startupUpdateCheckDone = true
+                    if (cfg.checkUpdatesOnStartup) {
+                        checkForUpdates(manual = false)
+                    }
+                }
             }
         }
     }
 
     fun refreshAllFilesAccess() {
         _uiState.update { it.copy(hasAllFilesAccess = storage.isAllFilesAccessGranted()) }
+        resumePendingApkInstallIfAllowed()
+    }
+
+    // --- GitHub Auto-Updater ---
+
+    fun checkForUpdates(manual: Boolean) {
+        viewModelScope.launch {
+            when (val res = GitHubUpdater.checkForUpdates(BuildConfig.VERSION_NAME)) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _uiState.update { it.copy(availableUpdate = res.release) }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    if (manual) {
+                        showSnackbar("Iris Mobile è aggiornato (v${res.currentVersion})")
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    if (manual) {
+                        showSnackbar(res.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissAvailableUpdate() {
+        _uiState.update { it.copy(availableUpdate = null) }
+    }
+
+    fun dismissUnknownSourcesDialog() {
+        pendingInstallApkFile = null
+        _uiState.update { it.copy(needsInstallPackagesPermission = false) }
+    }
+
+    fun startUpdateDownloadAndInstall() {
+        val release = _uiState.value.availableUpdate ?: return
+        _uiState.update {
+            it.copy(
+                availableUpdate = null,
+                isDownloadingUpdate = true,
+                updateDownloadProgress = 0f,
+                updateDownloadingVersion = release.versionName,
+            )
+        }
+
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = GitHubUpdater.downloadAndVerifyApk(
+                release = release,
+                currentVersion = BuildConfig.VERSION_NAME,
+                cacheDir = app.cacheDir,
+                onProgress = { progress ->
+                    _uiState.update { it.copy(updateDownloadProgress = progress) }
+                },
+            )
+            _uiState.update { it.copy(isDownloadingUpdate = false) }
+
+            result.fold(
+                onSuccess = { apkFile ->
+                    pendingInstallApkFile = apkFile
+                    if (ApkInstaller.canInstallPackages(app)) {
+                        pendingInstallApkFile = null
+                        _installApkEvents.tryEmit(apkFile)
+                    } else {
+                        _uiState.update { it.copy(needsInstallPackagesPermission = true) }
+                    }
+                },
+                onFailure = { err ->
+                    showSnackbar(err.message ?: "Errore durante il download dell'aggiornamento")
+                },
+            )
+        }
+    }
+
+    private fun resumePendingApkInstallIfAllowed() {
+        val apk = pendingInstallApkFile ?: return
+        val app = getApplication<Application>()
+        if (ApkInstaller.canInstallPackages(app)) {
+            pendingInstallApkFile = null
+            _uiState.update { it.copy(needsInstallPackagesPermission = false) }
+            if (apk.exists()) {
+                _installApkEvents.tryEmit(apk)
+            }
+        }
     }
 
     fun openFolderTree(uri: Uri) {

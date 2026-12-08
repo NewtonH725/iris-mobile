@@ -7,6 +7,7 @@ import io.github.newtonh725.irismobile.core.model.SortOrder
 import io.github.newtonh725.irismobile.decoder.DecodedPhoto
 import io.github.newtonh725.irismobile.storage.IrisConfig
 import io.github.newtonh725.irismobile.storage.TrashStats
+import io.github.newtonh725.irismobile.updater.ReleaseInfo
 
 enum class ViewMode {
     SINGLE,
@@ -105,6 +106,11 @@ data class IrisUiState(
     val activeDialog: ActiveDialog = ActiveDialog.NONE,
     val trashStats: TrashStats = TrashStats(0, 0L),
     val snackbarNotice: SnackbarNotice? = null,
+    val availableUpdate: ReleaseInfo? = null,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadProgress: Float = 0f,
+    val updateDownloadingVersion: String = "",
+    val needsInstallPackagesPermission: Boolean = false,
 ) {
     val currentAsset: PhotoAsset?
         get() = filteredAssets.getOrNull(currentIndex)
