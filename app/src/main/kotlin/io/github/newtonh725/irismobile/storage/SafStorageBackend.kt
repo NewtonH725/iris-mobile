@@ -146,6 +146,128 @@ class SafStorageBackend(private val context: Context) {
         return treeUri.lastPathSegment?.substringAfterLast('/') ?: "Cartella SAF"
     }
 
+    data class SafDocEntry(
+        val documentId: String,
+        val uri: Uri,
+        val name: String,
+        val sizeBytes: Long,
+        val isDirectory: Boolean,
+    )
+
+    fun listDirectoryChildren(treeUri: Uri, parentDocId: String): List<SafDocEntry> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        val out = ArrayList<SafDocEntry>()
+        runCatching {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext()) {
+                    val docId = if (idIdx >= 0) cursor.getString(idIdx) else null
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                    if (docId.isNullOrBlank() || name.isNullOrBlank()) continue
+                    val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
+                    out += SafDocEntry(
+                        documentId = docId,
+                        uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId),
+                        name = name,
+                        sizeBytes = size,
+                        isDirectory = mime == DocumentsContract.Document.MIME_TYPE_DIR,
+                    )
+                }
+            }
+        }
+        return out
+    }
+
+    fun findOrCreateSubdirectory(treeUri: Uri, subDirName: String): Pair<String, Uri>? {
+        val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
+        val existing = listDirectoryChildren(treeUri, rootDocId)
+            .firstOrNull { it.isDirectory && it.name == subDirName }
+        if (existing != null) {
+            return existing.documentId to existing.uri
+        }
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+        val created = runCatching {
+            DocumentsContract.createDocument(
+                context.contentResolver,
+                parentUri,
+                DocumentsContract.Document.MIME_TYPE_DIR,
+                subDirName,
+            )
+        }.getOrNull() ?: return null
+        val createdDocId = runCatching { DocumentsContract.getDocumentId(created) }.getOrNull() ?: return null
+        return createdDocId to created
+    }
+
+    fun copyToDocument(
+        sourceUri: Uri,
+        destTreeUri: Uri,
+        destParentDocId: String,
+        destFileName: String,
+        mimeType: String,
+    ): Uri? = runCatching {
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(destTreeUri, destParentDocId)
+        val destDocUri = DocumentsContract.createDocument(
+            context.contentResolver,
+            parentUri,
+            mimeType,
+            destFileName,
+        ) ?: return null
+        val ok = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            context.contentResolver.openOutputStream(destDocUri, "w")?.use { output ->
+                input.copyTo(output, bufferSize = 64 * 1024)
+                output.flush()
+                true
+            } ?: false
+        } ?: false
+        if (!ok) {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, destDocUri) }
+            return null
+        }
+        destDocUri
+    }.getOrNull()
+
+    fun copyPosixFileToDocument(
+        sourceFile: java.io.File,
+        destTreeUri: Uri,
+        destParentDocId: String,
+        destFileName: String,
+        mimeType: String,
+    ): Uri? = runCatching {
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(destTreeUri, destParentDocId)
+        val destDocUri = DocumentsContract.createDocument(
+            context.contentResolver,
+            parentUri,
+            mimeType,
+            destFileName,
+        ) ?: return null
+        val ok = sourceFile.inputStream().use { input ->
+            context.contentResolver.openOutputStream(destDocUri, "w")?.use { output ->
+                input.copyTo(output, bufferSize = 64 * 1024)
+                output.flush()
+                true
+            } ?: false
+        }
+        if (!ok) {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, destDocUri) }
+            return null
+        }
+        destDocUri
+    }.getOrNull()
+
+    fun deleteDocument(docUri: Uri): Boolean = runCatching {
+        DocumentsContract.deleteDocument(context.contentResolver, docUri)
+    }.getOrDefault(false)
+
     private class SafChannelSource(
         private val pfd: ParcelFileDescriptor,
         private val fis: FileInputStream,

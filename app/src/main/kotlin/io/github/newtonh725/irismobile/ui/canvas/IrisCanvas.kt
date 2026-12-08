@@ -44,6 +44,8 @@ class IrisCanvasController {
         private set
     var isHoldZoomActive by mutableStateOf(false)
         private set
+    var lastHoverPosition by mutableStateOf<Offset?>(null)
+        internal set
 
     private var rawPinchScale: Float = 1f
     private var viewportW: Float = 0f
@@ -91,7 +93,7 @@ class IrisCanvasController {
         isHoldZoomActive = false
         if (isFitMode) {
             val target = 1.0f.coerceIn(minZoom, maxZoom)
-            zoomTo(target, focalPoint ?: viewportCenter())
+            zoomTo(target, focalPoint ?: lastHoverPosition ?: viewportCenter())
         } else {
             resetToFit()
         }
@@ -262,13 +264,27 @@ fun IrisCanvas(
 
                     while (true) {
                         val firstEvent = awaitPointerEvent()
-                        if (firstEvent.type == PointerEventType.Scroll) {
-                            val change = firstEvent.changes.firstOrNull()
-                            if (change != null) {
-                                controller.zoomByWheel(change.scrollDelta.y, change.position)
-                                change.consume()
+                        when (firstEvent.type) {
+                            PointerEventType.Move, PointerEventType.Enter -> {
+                                firstEvent.changes.firstOrNull()?.let { ch ->
+                                    controller.lastHoverPosition = ch.position
+                                }
+                                continue
                             }
-                            continue
+                            PointerEventType.Exit -> {
+                                controller.lastHoverPosition = null
+                                continue
+                            }
+                            PointerEventType.Scroll -> {
+                                val change = firstEvent.changes.firstOrNull()
+                                if (change != null) {
+                                    controller.lastHoverPosition = change.position
+                                    controller.zoomByWheel(change.scrollDelta.y, change.position)
+                                    change.consume()
+                                }
+                                continue
+                            }
+                            else -> Unit
                         }
 
                         if (firstEvent.type != PointerEventType.Press) continue

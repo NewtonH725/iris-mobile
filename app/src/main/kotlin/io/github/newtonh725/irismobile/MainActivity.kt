@@ -49,6 +49,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val selectedFolderPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree(),
+            ) { uri ->
+                if (uri != null) {
+                    viewModel.setSelectedTargetFolder(uri)
+                }
+            }
+
             val filePicker = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument(),
             ) { uri ->
@@ -65,23 +73,52 @@ class MainActivity : ComponentActivity() {
                 IrisMainScreen(
                     state = state,
                     widthSizeClass = windowSizeClass.widthSizeClass,
+                    getCachedThumbnail = viewModel::getCachedThumbnail,
+                    loadThumbnail = viewModel::getOrDecodeThumbnail,
                     onOpenFolder = { folderPicker.launch(null) },
+                    onReopenLastFolder = viewModel::reopenLastFolder,
                     onOpenSinglePhoto = { filePicker.launch(arrayOf("image/*", "*/*")) },
+                    onSelectTargetFolder = { selectedFolderPicker.launch(null) },
+                    onResetSelectedFolder = viewModel::resetSelectedTargetFolder,
                     onRequestAllFilesAccess = { openAllFilesAccessSettings() },
+                    onSelectIndex = viewModel::selectIndex,
+                    onOpenSingleFromGrid = viewModel::openSingleFromGrid,
                     onNextPhoto = viewModel::nextPhoto,
                     onPreviousPhoto = viewModel::previousPhoto,
+                    onFirstPhoto = viewModel::firstPhoto,
+                    onLastPhoto = viewModel::lastPhoto,
+                    onToggleGridView = viewModel::toggleGridView,
+                    onToggleFilmstrip = viewModel::toggleFilmstrip,
+                    onToggleCullingPill = viewModel::toggleCullingPill,
+                    onSetGridThumbSize = viewModel::setGridThumbSizeDp,
+                    onAdjustGridThumbSize = viewModel::adjustGridThumbSize,
                     onToggleExifPanel = viewModel::toggleExifPanel,
                     onSetShowExifPanel = viewModel::setShowExifPanel,
                     onToggleFullscreen = viewModel::toggleFullscreen,
                     onSingleCanvasTapInFit = viewModel::onSingleCanvasTapInFit,
+                    onHandleEscape = viewModel::handleEscape,
                     onSetAutoHideTopBarFullscreen = viewModel::setAutoHideTopBarFullscreen,
+                    onSetShowThumbCullingRail = viewModel::setShowThumbCullingRail,
+                    onSetCheckUpdatesOnStartup = viewModel::setCheckUpdatesOnStartup,
                     onRatingTap = viewModel::setRating,
                     onTogglePickFlag = viewModel::togglePickFlag,
+                    onClearPickFlag = viewModel::clearPickFlag,
+                    onTrashCurrent = viewModel::trashCurrentAsset,
+                    onRequestEmptyTrash = viewModel::openEmptyTrashDialog,
+                    onConfirmEmptyTrash = viewModel::confirmEmptyTrash,
+                    onCopyCurrentToSelected = viewModel::copyCurrentToSelected,
+                    onMoveCurrentToSelected = viewModel::moveCurrentToSelected,
+                    onBatchCopyPicked = viewModel::batchCopyPicked,
+                    onBatchMovePicked = viewModel::batchMovePicked,
+                    onBatchCopyRating3Plus = viewModel::batchCopyRatingAtLeast3,
+                    onShareRaw = { shareCurrentRaw() },
                     onUndo = viewModel::undo,
                     onSortOrderChange = viewModel::setSortOrder,
                     onFilterModeChange = viewModel::setFilterMode,
                     onZoomStateChanged = viewModel::updateZoomState,
-                    onDismissError = viewModel::clearError,
+                    onOpenDialog = viewModel::openDialog,
+                    onDismissDialog = viewModel::dismissDialog,
+                    onDismissSnackbar = viewModel::dismissSnackbar,
                 )
             }
         }
@@ -102,6 +139,17 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == Intent.ACTION_VIEW) {
             val uri = intent.data ?: return
             viewModel.openSingleFile(uri)
+        }
+    }
+
+    private fun shareCurrentRaw() {
+        val shareIntent = viewModel.buildShareRawIntent()
+        if (shareIntent == null) {
+            viewModel.showSnackbar("Nessun file condivisibile per questo scatto")
+            return
+        }
+        runCatching { startActivity(shareIntent) }.onFailure {
+            viewModel.showSnackbar("Nessuna app disponibile per aprire il file RAW")
         }
     }
 

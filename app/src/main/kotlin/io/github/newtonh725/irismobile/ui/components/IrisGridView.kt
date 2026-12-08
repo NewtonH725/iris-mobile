@@ -1,0 +1,265 @@
+package io.github.newtonh725.irismobile.ui.components
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.newtonh725.irismobile.core.model.PhotoAsset
+import io.github.newtonh725.irismobile.core.model.PickFlag
+import io.github.newtonh725.irismobile.ui.theme.IrisColors
+import io.github.newtonh725.irismobile.ui.theme.badgeColors
+import io.github.newtonh725.irismobile.ui.theme.badgeLabel
+
+private const val THUMB_DECODE_EDGE = 360
+
+@Composable
+fun IrisGridView(
+    assets: List<PhotoAsset>,
+    selectedIndex: Int,
+    thumbSizeDp: Int,
+    contentTopPaddingDp: Int,
+    getCachedThumbnail: (Long, Int) -> Bitmap?,
+    loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
+    onSelectIndex: (Int) -> Unit,
+    onOpenSingle: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val gridState = rememberLazyGridState()
+
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex in assets.indices) {
+            val visible = gridState.layoutInfo.visibleItemsInfo.any { it.index == selectedIndex }
+            if (!visible) {
+                gridState.scrollToItem(selectedIndex)
+            }
+        }
+    }
+
+    if (assets.isEmpty()) {
+        Box(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Nessuna foto corrisponde al filtro attivo",
+                color = IrisColors.TextSecondary,
+                fontSize = 14.sp,
+            )
+        }
+        return
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = thumbSizeDp.dp),
+        state = gridState,
+        contentPadding = PaddingValues(
+            start = 12.dp,
+            end = 12.dp,
+            top = contentTopPaddingDp.dp,
+            bottom = 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier.fillMaxSize(),
+    ) {
+        itemsIndexed(
+            items = assets,
+            key = { _, item -> item.id },
+        ) { index, asset ->
+            IrisGridCard(
+                asset = asset,
+                selected = (index == selectedIndex),
+                getCachedThumbnail = getCachedThumbnail,
+                loadThumbnail = loadThumbnail,
+                onClick = { onSelectIndex(index) },
+                onDoubleClick = { onOpenSingle(index) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun IrisGridCard(
+    asset: PhotoAsset,
+    selected: Boolean,
+    getCachedThumbnail: (Long, Int) -> Bitmap?,
+    loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
+    onClick: () -> Unit,
+    onDoubleClick: () -> Unit,
+) {
+    var thumbBitmap by remember(asset.id) {
+        mutableStateOf(getCachedThumbnail(asset.id, THUMB_DECODE_EDGE))
+    }
+
+    LaunchedEffect(asset.id) {
+        if (thumbBitmap == null) {
+            thumbBitmap = loadThumbnail(asset, THUMB_DECODE_EDGE)
+        }
+    }
+
+    val isRejected = asset.culling.pick == PickFlag.REJECTED
+    val statusBorderColor = when (asset.culling.pick) {
+        PickFlag.PICKED -> IrisColors.PickedGreen
+        PickFlag.REJECTED -> IrisColors.RejectedRed
+        PickFlag.NONE -> IrisColors.BorderSubtle
+    }
+    val outerModifier = if (selected) {
+        Modifier
+            .border(2.dp, IrisColors.AccentYellow, RoundedCornerShape(12.dp))
+            .padding(2.dp)
+    } else {
+        Modifier
+    }
+
+    Column(
+        modifier = outerModifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(IrisColors.SurfaceCard)
+            .border(2.dp, statusBorderColor, RoundedCornerShape(10.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onDoubleClick = onDoubleClick,
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(4f / 3f)
+                .background(IrisColors.CanvasBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bmp = thumbBitmap
+            if (bmp != null) {
+                val imgBmp = remember(bmp) { bmp.asImageBitmap() }
+                Image(
+                    bitmap = imgBmp,
+                    contentDescription = asset.stem,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(if (isRejected) IrisColors.RejectedAlpha else 1f),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.PhotoCamera,
+                    contentDescription = null,
+                    tint = IrisColors.TextSecondary.copy(alpha = 0.35f),
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+
+            // Top-left pick/reject indicator
+            if (asset.culling.pick != PickFlag.NONE) {
+                val symbol = if (asset.culling.pick == PickFlag.PICKED) "●" else "✕"
+                val fg = if (asset.culling.pick == PickFlag.PICKED) {
+                    IrisColors.PickedGreen
+                } else {
+                    IrisColors.RejectedRed
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xB8121212))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = symbol,
+                        color = fg,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            // Top-right format badge
+            val (badgeFg, badgeBg) = asset.kind.badgeColors()
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xB8121212))
+                    .background(badgeBg)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = asset.kind.badgeLabel(),
+                    color = badgeFg,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        // Card footer: truncated stem on left + yellow stars on right (hidden if 0)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = asset.stem,
+                color = IrisColors.TextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (asset.culling.rating > 0) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "★".repeat(asset.culling.rating),
+                    color = IrisColors.AccentYellow,
+                    fontSize = 10.sp,
+                )
+            }
+        }
+    }
+}

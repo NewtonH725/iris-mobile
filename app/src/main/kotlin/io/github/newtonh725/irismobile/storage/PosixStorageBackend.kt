@@ -103,6 +103,22 @@ class PosixStorageBackend(private val context: Context) {
         true
     }.getOrDefault(false)
 
+    fun writeTextAtomic(dir: File, fileName: String, content: String): File? = runCatching {
+        dir.mkdirs()
+        val targetFile = File(dir, fileName)
+        val tmpFile = File(dir, ".$fileName.tmp")
+        java.io.FileOutputStream(tmpFile).use { fos ->
+            fos.write(content.toByteArray(Charsets.UTF_8))
+            fos.flush()
+            runCatching { fos.fd.sync() }
+        }
+        if (!tmpFile.renameTo(targetFile)) {
+            targetFile.writeText(content, Charsets.UTF_8)
+            tmpFile.delete()
+        }
+        targetFile
+    }.getOrNull()
+
     private fun resolveExternalStorageDocId(docId: String): File? {
         val colonIdx = docId.indexOf(':')
         if (colonIdx < 0) return null

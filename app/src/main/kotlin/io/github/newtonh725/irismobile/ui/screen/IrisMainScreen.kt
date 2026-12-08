@@ -1,5 +1,6 @@
 package io.github.newtonh725.irismobile.ui.screen
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -28,46 +29,38 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,13 +69,26 @@ import io.github.newtonh725.irismobile.core.model.FilterMode
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.core.model.SortOrder
+import io.github.newtonh725.irismobile.storage.IrisConfig
 import io.github.newtonh725.irismobile.ui.canvas.IrisCanvas
 import io.github.newtonh725.irismobile.ui.canvas.IrisCanvasController
 import io.github.newtonh725.irismobile.ui.components.ExifBottomSheet
 import io.github.newtonh725.irismobile.ui.components.ExifCullingPill
 import io.github.newtonh725.irismobile.ui.components.ExifSidebarPane
+import io.github.newtonh725.irismobile.ui.components.FilterMenuButton
+import io.github.newtonh725.irismobile.ui.components.IrisDialogs
+import io.github.newtonh725.irismobile.ui.components.IrisFilmstrip
+import io.github.newtonh725.irismobile.ui.components.IrisGridView
 import io.github.newtonh725.irismobile.ui.components.IrisZoomBar
+import io.github.newtonh725.irismobile.ui.components.OverflowMenuButton
+import io.github.newtonh725.irismobile.ui.components.SelectedActionsMenuButton
+import io.github.newtonh725.irismobile.ui.components.ThumbCullingLeftRail
+import io.github.newtonh725.irismobile.ui.components.ThumbCullingRightRail
+import io.github.newtonh725.irismobile.ui.input.IrisShortcutActions
+import io.github.newtonh725.irismobile.ui.input.handleIrisKeyEvent
+import io.github.newtonh725.irismobile.ui.state.ActiveDialog
 import io.github.newtonh725.irismobile.ui.state.IrisUiState
+import io.github.newtonh725.irismobile.ui.state.ViewMode
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
 import io.github.newtonh725.irismobile.ui.theme.badgeColors
 import io.github.newtonh725.irismobile.ui.theme.badgeLabel
@@ -92,23 +98,52 @@ import kotlin.math.roundToInt
 fun IrisMainScreen(
     state: IrisUiState,
     widthSizeClass: WindowWidthSizeClass,
+    getCachedThumbnail: (Long, Int) -> android.graphics.Bitmap?,
+    loadThumbnail: suspend (PhotoAsset, Int) -> android.graphics.Bitmap?,
     onOpenFolder: () -> Unit,
+    onReopenLastFolder: () -> Unit,
     onOpenSinglePhoto: () -> Unit,
+    onSelectTargetFolder: () -> Unit,
+    onResetSelectedFolder: () -> Unit,
     onRequestAllFilesAccess: () -> Unit,
+    onSelectIndex: (Int) -> Unit,
+    onOpenSingleFromGrid: (Int) -> Unit,
     onNextPhoto: () -> Unit,
     onPreviousPhoto: () -> Unit,
+    onFirstPhoto: () -> Unit,
+    onLastPhoto: () -> Unit,
+    onToggleGridView: () -> Unit,
+    onToggleFilmstrip: () -> Unit,
+    onToggleCullingPill: () -> Unit,
+    onSetGridThumbSize: (Int) -> Unit,
+    onAdjustGridThumbSize: (Int) -> Unit,
     onToggleExifPanel: () -> Unit,
     onSetShowExifPanel: (Boolean) -> Unit,
     onToggleFullscreen: () -> Unit,
     onSingleCanvasTapInFit: () -> Unit,
+    onHandleEscape: () -> Boolean,
     onSetAutoHideTopBarFullscreen: (Boolean) -> Unit,
+    onSetShowThumbCullingRail: (Boolean) -> Unit,
+    onSetCheckUpdatesOnStartup: (Boolean) -> Unit,
     onRatingTap: (Int) -> Unit,
     onTogglePickFlag: (PickFlag) -> Unit,
+    onClearPickFlag: () -> Unit,
+    onTrashCurrent: () -> Unit,
+    onRequestEmptyTrash: () -> Unit,
+    onConfirmEmptyTrash: () -> Unit,
+    onCopyCurrentToSelected: () -> Unit,
+    onMoveCurrentToSelected: () -> Unit,
+    onBatchCopyPicked: () -> Unit,
+    onBatchMovePicked: () -> Unit,
+    onBatchCopyRating3Plus: () -> Unit,
+    onShareRaw: () -> Unit,
     onUndo: () -> Unit,
     onSortOrderChange: (SortOrder) -> Unit,
     onFilterModeChange: (FilterMode) -> Unit,
     onZoomStateChanged: (Float, Float, Boolean) -> Unit,
-    onDismissError: () -> Unit,
+    onOpenDialog: (ActiveDialog) -> Unit,
+    onDismissDialog: () -> Unit,
+    onDismissSnackbar: () -> Unit,
 ) {
     val isExpandedTablet = widthSizeClass == WindowWidthSizeClass.Expanded
     val canvasController = remember { IrisCanvasController() }
@@ -116,119 +151,228 @@ fun IrisMainScreen(
     val showTopBar = !state.isEmpty && (!state.isFullscreen || (state.overlaysVisible && state.topBarVisibleInFullscreen))
     val showBottomOverlays = !state.isEmpty && (!state.isFullscreen || state.overlaysVisible)
 
+    BackHandler(
+        enabled = state.activeDialog != ActiveDialog.NONE ||
+            state.isFullscreen ||
+            (state.viewMode == ViewMode.SINGLE && state.enteredSingleFromGrid),
+    ) {
+        onHandleEscape()
+    }
+
+    val shortcutActions = remember(state.currentIndex) {
+        object : IrisShortcutActions {
+            override fun nextPhoto() = onNextPhoto()
+            override fun previousPhoto() = onPreviousPhoto()
+            override fun firstPhoto() = onFirstPhoto()
+            override fun lastPhoto() = onLastPhoto()
+            override fun openSinglePhoto() = onOpenSinglePhoto()
+            override fun openFolder() = onOpenFolder()
+            override fun toggleGridView() = onToggleGridView()
+            override fun openSingleFromCurrentGrid() = onOpenSingleFromGrid(state.currentIndex)
+            override fun toggleFilmstrip() = onToggleFilmstrip()
+            override fun toggleZoomFitOneToOne() = canvasController.toggleFitAndOneToOne()
+            override fun toggleExifPanel() = onToggleExifPanel()
+            override fun toggleCullingPill() = onToggleCullingPill()
+            override fun toggleFullscreen() = onToggleFullscreen()
+            override fun handleEscape(): Boolean = onHandleEscape()
+            override fun adjustGridThumbSize(deltaDp: Int) = onAdjustGridThumbSize(deltaDp)
+            override fun togglePickFlag(flag: PickFlag) = onTogglePickFlag(flag)
+            override fun clearPickFlag() = onClearPickFlag()
+            override fun setRating(rating: Int) = onRatingTap(rating)
+            override fun trashCurrentAsset() = onTrashCurrent()
+            override fun copyCurrentToSelected() = onCopyCurrentToSelected()
+            override fun moveCurrentToSelected() = onMoveCurrentToSelected()
+            override fun undo() = onUndo()
+            override fun openGuide() = onOpenDialog(ActiveDialog.GUIDE)
+            override fun openShortcuts() = onOpenDialog(ActiveDialog.SHORTCUTS)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(IrisColors.CanvasBg)
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type != KeyEventType.KeyDown || state.isEmpty) return@onPreviewKeyEvent false
-                when {
-                    keyEvent.isCtrlPressed && keyEvent.key == Key.Z -> {
-                        onUndo()
-                        true
-                    }
-                    keyEvent.key == Key.DirectionRight || keyEvent.key == Key.Spacebar -> {
-                        onNextPhoto()
-                        true
-                    }
-                    keyEvent.key == Key.DirectionLeft -> {
-                        onPreviousPhoto()
-                        true
-                    }
-                    keyEvent.key == Key.Z -> {
-                        canvasController.toggleFitAndOneToOne()
-                        true
-                    }
-                    keyEvent.key == Key.I -> {
-                        onToggleExifPanel()
-                        true
-                    }
-                    keyEvent.key == Key.F11 || keyEvent.key == Key.F -> {
-                        onToggleFullscreen()
-                        true
-                    }
-                    keyEvent.key == Key.Escape && state.isFullscreen -> {
-                        onToggleFullscreen()
-                        true
-                    }
-                    keyEvent.key == Key.P -> {
-                        onTogglePickFlag(PickFlag.PICKED)
-                        true
-                    }
-                    keyEvent.key == Key.X -> {
-                        onTogglePickFlag(PickFlag.REJECTED)
-                        true
-                    }
-                    keyEvent.key == Key.Zero -> {
-                        onRatingTap(0)
-                        true
-                    }
-                    keyEvent.key == Key.One -> {
-                        onRatingTap(1)
-                        true
-                    }
-                    keyEvent.key == Key.Two -> {
-                        onRatingTap(2)
-                        true
-                    }
-                    keyEvent.key == Key.Three -> {
-                        onRatingTap(3)
-                        true
-                    }
-                    keyEvent.key == Key.Four -> {
-                        onRatingTap(4)
-                        true
-                    }
-                    keyEvent.key == Key.Five -> {
-                        onRatingTap(5)
-                        true
-                    }
-                    else -> false
-                }
+                handleIrisKeyEvent(keyEvent, state, shortcutActions)
             },
     ) {
-        if (state.isEmpty && !state.isScanning) {
+        if (state.isEmpty) {
             IrisEmptyState(
                 hasAllFilesAccess = state.hasAllFilesAccess,
+                hasLastFolder = state.lastOpenedFolderUri != null,
                 onOpenFolder = onOpenFolder,
+                onReopenLastFolder = onReopenLastFolder,
                 onOpenSinglePhoto = onOpenSinglePhoto,
                 onRequestAllFilesAccess = onRequestAllFilesAccess,
             )
         } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Main 2-pane adaptive area
-                Row(modifier = Modifier.fillMaxSize()) {
-                    // Left/Center Photo Canvas Pane
+            Row(modifier = Modifier.fillMaxSize()) {
+                // Left/Center Photo Workspace (Canvas/Grid + Filmstrip)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize(),
+                ) {
                     BoxWithConstraints(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize(),
+                            .fillMaxWidth(),
                     ) {
                         val paneMaxWidth = maxWidth
                         val isCompactWidth = paneMaxWidth < 600.dp
                         val currentAsset = state.currentAsset
                         val decoded = state.currentPhoto
-                        val isRejected = currentAsset?.culling?.pick == PickFlag.REJECTED
 
-                        if (decoded != null) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .alpha(if (isRejected) IrisColors.RejectedAlpha else 1f),
-                            ) {
-                                IrisCanvas(
-                                    assetId = decoded.assetId,
-                                    bitmap = decoded.bitmap,
-                                    controller = canvasController,
-                                    onNextPhoto = onNextPhoto,
-                                    onPreviousPhoto = onPreviousPhoto,
-                                    onSingleTapInFit = onSingleCanvasTapInFit,
-                                    onZoomStateChanged = onZoomStateChanged,
+                        when (state.viewMode) {
+                            ViewMode.GRID -> {
+                                IrisGridView(
+                                    assets = state.filteredAssets,
+                                    selectedIndex = state.currentIndex,
+                                    thumbSizeDp = state.gridThumbSizeDp,
+                                    contentTopPaddingDp = if (showTopBar) 80 else 16,
+                                    getCachedThumbnail = getCachedThumbnail,
+                                    loadThumbnail = loadThumbnail,
+                                    onSelectIndex = onSelectIndex,
+                                    onOpenSingle = onOpenSingleFromGrid,
                                 )
+                            }
+
+                            ViewMode.SINGLE -> {
+                                if (state.filteredAssets.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "Nessuna foto corrisponde al filtro attivo",
+                                            color = IrisColors.TextSecondary,
+                                            fontSize = 14.sp,
+                                        )
+                                    }
+                                } else {
+                                    val isRejected = currentAsset?.culling?.pick == PickFlag.REJECTED
+                                    if (decoded != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .alpha(if (isRejected) IrisColors.RejectedAlpha else 1f),
+                                        ) {
+                                            IrisCanvas(
+                                                assetId = decoded.assetId,
+                                                bitmap = decoded.bitmap,
+                                                controller = canvasController,
+                                                onNextPhoto = onNextPhoto,
+                                                onPreviousPhoto = onPreviousPhoto,
+                                                onSingleTapInFit = onSingleCanvasTapInFit,
+                                                onZoomStateChanged = onZoomStateChanged,
+                                            )
+                                        }
+                                    }
+
+                                    // Thumb-reachable culling rails on Single View edges
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = state.showThumbCullingRail && showBottomOverlays && currentAsset != null,
+                                        enter = fadeIn(),
+                                        exit = fadeOut(),
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .padding(start = 12.dp),
+                                    ) {
+                                        if (currentAsset != null) {
+                                            ThumbCullingLeftRail(
+                                                currentPick = currentAsset.culling.pick,
+                                                onPick = { onTogglePickFlag(PickFlag.PICKED) },
+                                                onReject = { onTogglePickFlag(PickFlag.REJECTED) },
+                                                onTrash = onTrashCurrent,
+                                            )
+                                        }
+                                    }
+
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = state.showThumbCullingRail && showBottomOverlays && currentAsset != null,
+                                        enter = fadeIn(),
+                                        exit = fadeOut(),
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .padding(end = 12.dp),
+                                    ) {
+                                        ThumbCullingRightRail(
+                                            onCopyToSelected = onCopyCurrentToSelected,
+                                            onShareRaw = onShareRaw,
+                                        )
+                                    }
+
+                                    // Bottom overlays (ExifCullingPill + IrisZoomBar)
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = showBottomOverlays && currentAsset != null,
+                                        enter = fadeIn(),
+                                        exit = fadeOut(),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    ) {
+                                        val assetNonNull = currentAsset
+                                        if (assetNonNull != null) {
+                                            if (isCompactWidth) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    if (state.showCullingPill) {
+                                                        ExifCullingPill(
+                                                            asset = assetNonNull,
+                                                            exif = decoded?.exif,
+                                                            compact = true,
+                                                            onRatingTap = onRatingTap,
+                                                            onTogglePick = onTogglePickFlag,
+                                                        )
+                                                    }
+                                                    IrisZoomBar(
+                                                        currentZoom = state.zoomScale,
+                                                        minZoom = canvasController.minZoom,
+                                                        maxZoom = canvasController.maxZoom,
+                                                        isFitMode = state.isFitMode,
+                                                        showSlider = false,
+                                                        onZoomChange = { canvasController.setZoomDirect(it) },
+                                                        onStepZoom = { canvasController.stepZoom(it) },
+                                                        onToggleFitOneToOne = { canvasController.toggleFitAndOneToOne() },
+                                                    )
+                                                }
+                                            } else {
+                                                Box(modifier = Modifier.fillMaxWidth()) {
+                                                    if (state.showCullingPill) {
+                                                        ExifCullingPill(
+                                                            asset = assetNonNull,
+                                                            exif = decoded?.exif,
+                                                            compact = false,
+                                                            onRatingTap = onRatingTap,
+                                                            onTogglePick = onTogglePickFlag,
+                                                            modifier = Modifier.align(Alignment.Center),
+                                                        )
+                                                    }
+                                                    IrisZoomBar(
+                                                        currentZoom = state.zoomScale,
+                                                        minZoom = canvasController.minZoom,
+                                                        maxZoom = canvasController.maxZoom,
+                                                        isFitMode = state.isFitMode,
+                                                        showSlider = paneMaxWidth >= 840.dp,
+                                                        onZoomChange = { canvasController.setZoomDirect(it) },
+                                                        onStepZoom = { canvasController.stepZoom(it) },
+                                                        onToggleFitOneToOne = { canvasController.toggleFitAndOneToOne() },
+                                                        modifier = Modifier.align(Alignment.CenterEnd),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 
-                        if (state.isScanning || state.isDecodingSlow) {
+                        if (state.isScanning || state.isDecodingSlow || state.isBatchRunning) {
                             CircularProgressIndicator(
                                 color = IrisColors.AccentYellow,
                                 strokeWidth = 2.5.dp,
@@ -237,86 +381,33 @@ fun IrisMainScreen(
                                     .size(36.dp),
                             )
                         }
-
-                        // Bottom overlays (ExifCullingPill + IrisZoomBar) with anti-collision on compact screens
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = showBottomOverlays && currentAsset != null,
-                            enter = fadeIn(),
-                            exit = fadeOut(),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .windowInsetsPadding(WindowInsets.safeDrawing)
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                        ) {
-                            val assetNonNull = currentAsset
-                            if (assetNonNull != null) {
-                                if (isCompactWidth) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        ExifCullingPill(
-                                            asset = assetNonNull,
-                                            exif = decoded?.exif,
-                                            compact = true,
-                                            onRatingTap = onRatingTap,
-                                            onTogglePick = onTogglePickFlag,
-                                        )
-                                        IrisZoomBar(
-                                            currentZoom = state.zoomScale,
-                                            minZoom = canvasController.minZoom,
-                                            maxZoom = canvasController.maxZoom,
-                                            isFitMode = state.isFitMode,
-                                            showSlider = false,
-                                            onZoomChange = { canvasController.setZoomDirect(it) },
-                                            onStepZoom = { canvasController.stepZoom(it) },
-                                            onToggleFitOneToOne = { canvasController.toggleFitAndOneToOne() },
-                                        )
-                                    }
-                                } else {
-                                    Box(modifier = Modifier.fillMaxWidth()) {
-                                        ExifCullingPill(
-                                            asset = assetNonNull,
-                                            exif = decoded?.exif,
-                                            compact = false,
-                                            onRatingTap = onRatingTap,
-                                            onTogglePick = onTogglePickFlag,
-                                            modifier = Modifier.align(Alignment.Center),
-                                        )
-                                        IrisZoomBar(
-                                            currentZoom = state.zoomScale,
-                                            minZoom = canvasController.minZoom,
-                                            maxZoom = canvasController.maxZoom,
-                                            isFitMode = state.isFitMode,
-                                            showSlider = paneMaxWidth >= 840.dp,
-                                            onZoomChange = { canvasController.setZoomDirect(it) },
-                                            onStepZoom = { canvasController.stepZoom(it) },
-                                            onToggleFitOneToOne = { canvasController.toggleFitAndOneToOne() },
-                                            modifier = Modifier.align(Alignment.CenterEnd),
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
 
-                    // Tablet right-side fixed 320.dp EXIF/Histogram pane (never covered by TopAppBar)
-                    if (isExpandedTablet) {
-                        AnimatedVisibility(
-                            visible = state.showExifPanel,
-                            enter = expandHorizontally() + fadeIn(),
-                            exit = shrinkHorizontally() + fadeOut(),
-                        ) {
-                            ExifSidebarPane(
-                                asset = state.currentAsset,
-                                decodedPhoto = state.currentPhoto,
-                                onClose = { onSetShowExifPanel(false) },
-                                modifier = Modifier
-                                    .padding(top = if (showTopBar) 76.dp else 0.dp),
-                            )
-                        }
+                    // Horizontal Filmstrip (animated 180ms slide at bottom of Single View)
+                    IrisFilmstrip(
+                        visible = state.viewMode == ViewMode.SINGLE && state.filmstripOpen && showBottomOverlays,
+                        assets = state.filteredAssets,
+                        currentIndex = state.currentIndex,
+                        getCachedThumbnail = getCachedThumbnail,
+                        loadThumbnail = loadThumbnail,
+                        onSelectIndex = onSelectIndex,
+                    )
+                }
+
+                // Tablet right-side fixed 320.dp EXIF/Histogram pane (never covered by TopAppBar)
+                if (isExpandedTablet) {
+                    AnimatedVisibility(
+                        visible = state.showExifPanel,
+                        enter = expandHorizontally() + fadeIn(),
+                        exit = shrinkHorizontally() + fadeOut(),
+                    ) {
+                        ExifSidebarPane(
+                            asset = state.currentAsset,
+                            decodedPhoto = state.currentPhoto,
+                            onClose = { onSetShowExifPanel(false) },
+                            modifier = Modifier
+                                .padding(top = if (showTopBar) 76.dp else 0.dp),
+                        )
                     }
                 }
             }
@@ -338,45 +429,68 @@ fun IrisMainScreen(
                 modifier = Modifier.align(Alignment.TopCenter),
             ) {
                 IrisTopAppBarOverlay(
-                    asset = state.currentAsset,
-                    currentIndex = state.currentIndex,
-                    totalCount = state.filteredAssets.size,
-                    zoomScale = state.zoomScale,
-                    isFitMode = state.isFitMode,
-                    showExifPanel = state.showExifPanel,
-                    isFullscreen = state.isFullscreen,
-                    autoHideTopBarFullscreen = state.autoHideTopBarFullscreen,
-                    canUndo = state.canUndo,
-                    sortOrder = state.sortOrder,
-                    filterMode = state.filterMode,
-                    storageBackendLabel = state.storageBackendLabel,
+                    state = state,
+                    isExpandedTablet = isExpandedTablet,
                     onOpenFolder = onOpenFolder,
                     onOpenSinglePhoto = onOpenSinglePhoto,
+                    onSelectTargetFolder = onSelectTargetFolder,
+                    onResetSelectedFolder = onResetSelectedFolder,
                     onToggleFitOneToOne = { canvasController.toggleFitAndOneToOne() },
+                    onSetGridThumbSize = onSetGridThumbSize,
+                    onToggleGridView = onToggleGridView,
+                    onToggleFilmstrip = onToggleFilmstrip,
+                    onFilterModeChange = onFilterModeChange,
+                    onCopyCurrentToSelected = onCopyCurrentToSelected,
+                    onMoveCurrentToSelected = onMoveCurrentToSelected,
+                    onBatchCopyPicked = onBatchCopyPicked,
+                    onBatchMovePicked = onBatchMovePicked,
+                    onBatchCopyRating3Plus = onBatchCopyRating3Plus,
                     onToggleExifPanel = onToggleExifPanel,
                     onToggleFullscreen = onToggleFullscreen,
-                    onSetAutoHideTopBarFullscreen = onSetAutoHideTopBarFullscreen,
+                    onShareRaw = onShareRaw,
+                    onEmptyTrash = onRequestEmptyTrash,
                     onUndo = onUndo,
                     onSortOrderChange = onSortOrderChange,
-                    onFilterModeChange = onFilterModeChange,
+                    onSetAutoHideTopBarFullscreen = onSetAutoHideTopBarFullscreen,
+                    onSetShowThumbCullingRail = onSetShowThumbCullingRail,
+                    onSetCheckUpdatesOnStartup = onSetCheckUpdatesOnStartup,
+                    onOpenDialog = onOpenDialog,
                 )
             }
         }
 
-        state.errorMessage?.let { msg ->
+        IrisDialogs(
+            activeDialog = state.activeDialog,
+            trashStats = state.trashStats,
+            onDismiss = onDismissDialog,
+            onConfirmEmptyTrash = onConfirmEmptyTrash,
+        )
+
+        state.snackbarNotice?.let { notice ->
             Snackbar(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(16.dp),
+                    .padding(horizontal = 16.dp, vertical = if (state.filmstripOpen && state.viewMode == ViewMode.SINGLE) 114.dp else 20.dp),
                 containerColor = IrisColors.SurfaceCard,
                 contentColor = IrisColors.TextPrimary,
                 action = {
-                    TextButton(onClick = onDismissError) {
-                        Text("OK", color = IrisColors.AccentYellow)
+                    if (notice.showUndoAction) {
+                        TextButton(
+                            onClick = {
+                                onDismissSnackbar()
+                                onUndo()
+                            },
+                        ) {
+                            Text("Annulla", color = IrisColors.AccentYellow, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        TextButton(onClick = onDismissSnackbar) {
+                            Text("OK", color = IrisColors.AccentYellow)
+                        }
                     }
                 },
             ) {
-                Text(msg)
+                Text(notice.message, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -385,7 +499,9 @@ fun IrisMainScreen(
 @Composable
 private fun IrisEmptyState(
     hasAllFilesAccess: Boolean,
+    hasLastFolder: Boolean,
     onOpenFolder: () -> Unit,
+    onReopenLastFolder: () -> Unit,
     onOpenSinglePhoto: () -> Unit,
     onRequestAllFilesAccess: () -> Unit,
 ) {
@@ -442,11 +558,7 @@ private fun IrisEmptyState(
                     ),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Apri cartella", fontWeight = FontWeight.SemiBold)
                 }
@@ -467,8 +579,21 @@ private fun IrisEmptyState(
                 }
             }
 
+            if (hasLastFolder) {
+                TextButton(onClick = onReopenLastFolder) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = IrisColors.AccentYellow,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Riapri ultima cartella", color = IrisColors.AccentYellow)
+                }
+            }
+
             if (!hasAllFilesAccess) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
@@ -501,29 +626,34 @@ private fun IrisEmptyState(
 
 @Composable
 private fun IrisTopAppBarOverlay(
-    asset: PhotoAsset?,
-    currentIndex: Int,
-    totalCount: Int,
-    zoomScale: Float,
-    isFitMode: Boolean,
-    showExifPanel: Boolean,
-    isFullscreen: Boolean,
-    autoHideTopBarFullscreen: Boolean,
-    canUndo: Boolean,
-    sortOrder: SortOrder,
-    filterMode: FilterMode,
-    storageBackendLabel: String?,
+    state: IrisUiState,
+    isExpandedTablet: Boolean,
     onOpenFolder: () -> Unit,
     onOpenSinglePhoto: () -> Unit,
+    onSelectTargetFolder: () -> Unit,
+    onResetSelectedFolder: () -> Unit,
     onToggleFitOneToOne: () -> Unit,
+    onSetGridThumbSize: (Int) -> Unit,
+    onToggleGridView: () -> Unit,
+    onToggleFilmstrip: () -> Unit,
+    onFilterModeChange: (FilterMode) -> Unit,
+    onCopyCurrentToSelected: () -> Unit,
+    onMoveCurrentToSelected: () -> Unit,
+    onBatchCopyPicked: () -> Unit,
+    onBatchMovePicked: () -> Unit,
+    onBatchCopyRating3Plus: () -> Unit,
     onToggleExifPanel: () -> Unit,
     onToggleFullscreen: () -> Unit,
-    onSetAutoHideTopBarFullscreen: (Boolean) -> Unit,
+    onShareRaw: () -> Unit,
+    onEmptyTrash: () -> Unit,
     onUndo: () -> Unit,
     onSortOrderChange: (SortOrder) -> Unit,
-    onFilterModeChange: (FilterMode) -> Unit,
+    onSetAutoHideTopBarFullscreen: (Boolean) -> Unit,
+    onSetShowThumbCullingRail: (Boolean) -> Unit,
+    onSetCheckUpdatesOnStartup: (Boolean) -> Unit,
+    onOpenDialog: (ActiveDialog) -> Unit,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    val asset = state.currentAsset
 
     Row(
         modifier = Modifier
@@ -542,7 +672,7 @@ private fun IrisTopAppBarOverlay(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Left cluster: Apri, filename, counter, format badge, zoom pill
+        // Left cluster: Apri, filename, counter, badge, zoom pill
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
@@ -574,13 +704,15 @@ private fun IrisTopAppBarOverlay(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+            }
 
-                Text(
-                    text = "${currentIndex + 1} / $totalCount",
-                    color = IrisColors.TextSecondary,
-                    fontSize = 12.sp,
-                )
+            Text(
+                text = state.formatCounter(),
+                color = IrisColors.TextSecondary,
+                fontSize = 12.sp,
+            )
 
+            if (asset != null) {
                 val (fg, bg) = asset.kind.badgeColors()
                 Box(
                     modifier = Modifier
@@ -596,185 +728,121 @@ private fun IrisTopAppBarOverlay(
                     )
                 }
 
-                val zoomLabel = if (isFitMode) "Fit" else "${(zoomScale * 100f).roundToInt()}%"
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(
-                            if (isFitMode) IrisColors.PillBg else IrisColors.AccentYellow,
+                if (state.viewMode == ViewMode.SINGLE) {
+                    val zoomLabel = if (state.isFitMode) "Fit" else "${(state.zoomScale * 100f).roundToInt()}%"
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (state.isFitMode) IrisColors.PillBg else IrisColors.AccentYellow)
+                            .border(1.dp, IrisColors.BorderSubtle, CircleShape)
+                            .clickable(onClick = onToggleFitOneToOne)
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = zoomLabel,
+                            color = if (state.isFitMode) IrisColors.TextPrimary else IrisColors.OnAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
-                        .border(1.dp, IrisColors.BorderSubtle, CircleShape)
-                        .clickable(onClick = onToggleFitOneToOne)
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        text = zoomLabel,
-                        color = if (isFitMode) IrisColors.TextPrimary else IrisColors.OnAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    }
                 }
             }
         }
 
-        // Right cluster: EXIF toggle, Fullscreen toggle, overflow menu
+        // Right cluster: Grid slider (in Grid), Grid/Single, Filmstrip, Filter, Selected, EXIF, Fullscreen, Overflow
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            if (state.viewMode == ViewMode.GRID && isExpandedTablet) {
+                Slider(
+                    value = state.gridThumbSizeDp.toFloat(),
+                    onValueChange = { onSetGridThumbSize(it.roundToInt()) },
+                    valueRange = IrisConfig.MIN_GRID_THUMB_DP.toFloat()..IrisConfig.MAX_GRID_THUMB_DP.toFloat(),
+                    modifier = Modifier
+                        .width(110.dp)
+                        .height(28.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = IrisColors.AccentYellow,
+                        activeTrackColor = IrisColors.AccentYellow,
+                        inactiveTrackColor = IrisColors.TextSecondary.copy(alpha = 0.28f),
+                    ),
+                )
+            }
+
+            IconButton(onClick = onToggleGridView) {
+                Icon(
+                    imageVector = if (state.viewMode == ViewMode.GRID) Icons.Rounded.Photo else Icons.Rounded.GridView,
+                    contentDescription = "Griglia / Singola (G)",
+                    tint = if (state.viewMode == ViewMode.GRID) IrisColors.AccentYellow else IrisColors.TextPrimary,
+                )
+            }
+
+            if (state.viewMode == ViewMode.SINGLE) {
+                IconButton(onClick = onToggleFilmstrip) {
+                    Icon(
+                        imageVector = Icons.Rounded.ViewCarousel,
+                        contentDescription = "Filmstrip (B)",
+                        tint = if (state.filmstripOpen) IrisColors.AccentYellow else IrisColors.TextPrimary,
+                    )
+                }
+            }
+
+            FilterMenuButton(
+                filterMode = state.filterMode,
+                counts = state.filterCounts,
+                onSelectFilter = onFilterModeChange,
+            )
+
+            SelectedActionsMenuButton(
+                selectedTargetDisplay = state.selectedTargetDisplay,
+                hasCustomTarget = state.selectedTargetUri != null,
+                hasCurrentAsset = asset != null,
+                onCopyCurrent = onCopyCurrentToSelected,
+                onMoveCurrent = onMoveCurrentToSelected,
+                onBatchCopyPicked = onBatchCopyPicked,
+                onBatchMovePicked = onBatchMovePicked,
+                onBatchCopyRating3Plus = onBatchCopyRating3Plus,
+                onPickSelectedFolder = onSelectTargetFolder,
+                onResetSelectedFolder = onResetSelectedFolder,
+            )
+
             IconButton(onClick = onToggleExifPanel) {
                 Icon(
                     imageVector = Icons.Rounded.Info,
-                    contentDescription = "Pannello EXIF",
-                    tint = if (showExifPanel) IrisColors.AccentYellow else IrisColors.TextPrimary,
+                    contentDescription = "Pannello EXIF (I)",
+                    tint = if (state.showExifPanel) IrisColors.AccentYellow else IrisColors.TextPrimary,
                 )
             }
 
             IconButton(onClick = onToggleFullscreen) {
                 Icon(
-                    imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                    contentDescription = "Schermo intero",
-                    tint = if (isFullscreen) IrisColors.AccentYellow else IrisColors.TextPrimary,
+                    imageVector = if (state.isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    contentDescription = "Schermo intero (F11)",
+                    tint = if (state.isFullscreen) IrisColors.AccentYellow else IrisColors.TextPrimary,
                 )
             }
 
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Menu",
-                        tint = IrisColors.TextPrimary,
-                    )
-                }
-
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    containerColor = IrisColors.SurfaceCard,
-                ) {
-                    if (storageBackendLabel != null) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    "Backend I/O: $storageBackendLabel",
-                                    color = IrisColors.TextSecondary,
-                                    fontSize = 12.sp,
-                                )
-                            },
-                            onClick = {},
-                            enabled = false,
-                        )
-                        HorizontalDivider(color = IrisColors.BorderSubtle)
-                    }
-                    DropdownMenuItem(
-                        text = { Text("Apri cartella…", color = IrisColors.TextPrimary) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.FolderOpen, null, tint = IrisColors.TextSecondary)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onOpenFolder()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Apri singola foto…", color = IrisColors.TextPrimary) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.PhotoLibrary, null, tint = IrisColors.TextSecondary)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onOpenSinglePhoto()
-                        },
-                    )
-                    if (canUndo) {
-                        DropdownMenuItem(
-                            text = { Text("Annulla ultima modifica", color = IrisColors.TextPrimary) },
-                            leadingIcon = {
-                                Icon(Icons.AutoMirrored.Rounded.Undo, null, tint = IrisColors.AccentYellow)
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onUndo()
-                            },
-                        )
-                    }
-                    HorizontalDivider(color = IrisColors.BorderSubtle)
-                    DropdownMenuItem(
-                        text = { Text("Ordina per nome naturale", color = IrisColors.TextPrimary) },
-                        trailingIcon = {
-                            if (sortOrder == SortOrder.NATURAL_NAME) {
-                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
-                            }
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onSortOrderChange(SortOrder.NATURAL_NAME)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Ordina per data modifica", color = IrisColors.TextPrimary) },
-                        trailingIcon = {
-                            if (sortOrder == SortOrder.MODIFIED_TIME) {
-                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
-                            }
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onSortOrderChange(SortOrder.MODIFIED_TIME)
-                        },
-                    )
-                    HorizontalDivider(color = IrisColors.BorderSubtle)
-                    DropdownMenuItem(
-                        text = { Text("Mostra tutte", color = IrisColors.TextPrimary) },
-                        trailingIcon = {
-                            if (filterMode == FilterMode.ALL) {
-                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
-                            }
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onFilterModeChange(FilterMode.ALL)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Solo Pick", color = IrisColors.TextPrimary) },
-                        trailingIcon = {
-                            if (filterMode == FilterMode.PICKED_ONLY) {
-                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
-                            }
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onFilterModeChange(FilterMode.PICKED_ONLY)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Nascondi scartate", color = IrisColors.TextPrimary) },
-                        trailingIcon = {
-                            if (filterMode == FilterMode.HIDE_REJECTED) {
-                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
-                            }
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onFilterModeChange(FilterMode.HIDE_REJECTED)
-                        },
-                    )
-                    HorizontalDivider(color = IrisColors.BorderSubtle)
-                    DropdownMenuItem(
-                        text = { Text("Nascondi barra in Fullscreen (5s)", color = IrisColors.TextPrimary) },
-                        trailingIcon = {
-                            if (autoHideTopBarFullscreen) {
-                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
-                            }
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onSetAutoHideTopBarFullscreen(!autoHideTopBarFullscreen)
-                        },
-                    )
-                }
-            }
+            OverflowMenuButton(
+                storageBackendLabel = state.storageBackendLabel,
+                canUndo = state.canUndo,
+                hasCurrentAsset = asset != null,
+                sortOrder = state.sortOrder,
+                autoHideTopBarFullscreen = state.autoHideTopBarFullscreen,
+                showThumbCullingRail = state.showThumbCullingRail,
+                checkUpdatesOnStartup = state.checkUpdatesOnStartup,
+                onOpenFolder = onOpenFolder,
+                onOpenSinglePhoto = onOpenSinglePhoto,
+                onSelectTargetFolder = onSelectTargetFolder,
+                onShareRaw = onShareRaw,
+                onEmptyTrash = onEmptyTrash,
+                onUndo = onUndo,
+                onSortOrderChange = onSortOrderChange,
+                onSetAutoHideTopBarFullscreen = onSetAutoHideTopBarFullscreen,
+                onSetShowThumbCullingRail = onSetShowThumbCullingRail,
+                onSetCheckUpdatesOnStartup = onSetCheckUpdatesOnStartup,
+                onOpenDialog = onOpenDialog,
+            )
         }
     }
 }
