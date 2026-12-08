@@ -1,166 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-
-    <!-- Almond-shaped metallic eye body with light gray beveled rim (within 66dp safe zone) -->
-    <path
-        android:pathData="M24,54 C33,36 44,33 54,33 C64,33 75,36 84,54 C75,72 64,75 54,75 C44,75 33,72 24,54 Z"
-        android:strokeWidth="1.4">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="84"
-                android:endY="75"
-                android:startX="24"
-                android:startY="33"
-                android:type="linear">
-                <item
-                    android:color="#FF3E3E46"
-                    android:offset="0" />
-                <item
-                    android:color="#FF28282E"
-                    android:offset="0.52" />
-                <item
-                    android:color="#FF19191E"
-                    android:offset="1" />
-            </gradient>
-        </aapt:attr>
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:endX="84"
-                android:endY="75"
-                android:startX="24"
-                android:startY="33"
-                android:type="linear">
-                <item
-                    android:color="#FF8C8C98"
-                    android:offset="0" />
-                <item
-                    android:color="#FF4A4A54"
-                    android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Central dark iris cavity -->
-    <path
-        android:fillColor="#FF181818"
-        android:pathData="M54,38 A16,16 0 1,1 53.99,38 Z"
-        android:strokeWidth="1.6">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:endX="70"
-                android:endY="70"
-                android:startX="38"
-                android:startY="38"
-                android:type="linear">
-                <item
-                    android:color="#FFFFC107"
-                    android:offset="0" />
-                <item
-                    android:color="#FFFFB300"
-                    android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- 6 rounded diaphragm blades leaving a crisp central hexagonal iris aperture -->
-    <path
-        android:pathData="M54,39.5 A14.5,14.5 0 0,1 66.5,46.7 L57.8,47.4 L51.2,40.4 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="66"
-                android:endY="48"
-                android:startX="51"
-                android:startY="39"
-                android:type="linear">
-                <item android:color="#FFFFD54F" android:offset="0" />
-                <item android:color="#FFFFC107" android:offset="0.55" />
-                <item android:color="#FFFFB300" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M67.2,47.8 A14.5,14.5 0 0,1 67.2,60.2 L59.7,54.0 L60.2,48.2 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="68"
-                android:endY="60"
-                android:startX="59"
-                android:startY="47"
-                android:type="linear">
-                <item android:color="#FFFFD54F" android:offset="0" />
-                <item android:color="#FFFFC107" android:offset="0.55" />
-                <item android:color="#FFFFB300" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M66.5,61.3 A14.5,14.5 0 0,1 54,68.5 L54,59.7 L59.4,55.2 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="66"
-                android:endY="69"
-                android:startX="54"
-                android:startY="55"
-                android:type="linear">
-                <item android:color="#FFFFD54F" android:offset="0" />
-                <item android:color="#FFFFC107" android:offset="0.55" />
-                <item android:color="#FFFFB300" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M52.8,68.5 A14.5,14.5 0 0,1 41.5,61.3 L50.2,60.6 L56.8,67.6 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="56"
-                android:endY="68"
-                android:startX="41"
-                android:startY="60"
-                android:type="linear">
-                <item android:color="#FFFFD54F" android:offset="0" />
-                <item android:color="#FFFFC107" android:offset="0.55" />
-                <item android:color="#FFFFB300" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M40.8,60.2 A14.5,14.5 0 0,1 40.8,47.8 L48.3,54.0 L47.8,59.8 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="49"
-                android:endY="60"
-                android:startX="40"
-                android:startY="47"
-                android:type="linear">
-                <item android:color="#FFFFD54F" android:offset="0" />
-                <item android:color="#FFFFC107" android:offset="0.55" />
-                <item android:color="#FFFFB300" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M41.5,46.7 A14.5,14.5 0 0,1 54,39.5 L54,48.3 L48.6,52.8 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="54"
-                android:endY="53"
-                android:startX="41"
-                android:startY="39"
-                android:type="linear">
-                <item android:color="#FFFFD54F" android:offset="0" />
-                <item android:color="#FFFFC107" android:offset="0.55" />
-                <item android:color="#FFFFB300" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Crisp hexagonal center pupil -->
-    <path
-        android:fillColor="#FF121212"
-        android:pathData="M54,48.2 L59,51.1 L59,56.9 L54,59.8 L49,56.9 L49,51.1 Z" />
+    <!-- RAW Manager Android glyph (Icons.Rounded.Camera / 0xf612, #FFC107) centered at 60% (64.8dp in 108dp safe zone) -->
+    <group
+        android:scaleX="3.24353"
+        android:scaleY="3.24353"
+        android:translateX="15.0762"
+        android:translateY="15.0614">
+        <path
+            android:fillColor="#FFFFC107"
+            android:pathData="M13.81,2.86 c0.17,-0.3,0,-0.7,-0.35,-0.74 c-2.62,-0.37,-5.3,0.28,-7.44,1.86 c-0.19,0.15,-0.25,0.43,-0.12,0.65 l3.01,5.22 c0.19,0.33,0.67,0.33,0.87,0 l4.03,-6.99 Z M21.3,8.33 c-0.98,-2.47,-2.92,-4.46,-5.35,-5.5 c-0.23,-0.1,-0.5,0,-0.63,0.22 l-3.01,5.21 c-0.19,0.32,0.05,0.74,0.44,0.74 h8.08 c0.35,0,0.6,-0.35,0.47,-0.67 Z M21.37,10 h-6.2 c-0.38,0,-0.63,0.42,-0.43,0.75 L19,18.14 c0.17,0.3,0.6,0.35,0.82,0.08 c1.74,-2.18,2.48,-5.03,2.05,-7.79 c-0.03,-0.25,-0.25,-0.43,-0.5,-0.43 Z M4.18,5.79 c-1.73,2.19,-2.48,5.02,-2.05,7.79 c0.03,0.24,0.25,0.42,0.5,0.42 h6.2 c0.38,0,0.63,-0.42,0.43,-0.75 L5,5.87 c-0.18,-0.3,-0.61,-0.35,-0.82,-0.08 Z M2.7,15.67 c0.98,2.47,2.92,4.46,5.35,5.5 c0.23,0.1,0.5,0,0.63,-0.22 l3.01,-5.21 c0.19,-0.33,-0.05,-0.75,-0.43,-0.75 L3.17,14.99 c-0.35,0.01,-0.6,0.36,-0.47,0.68 Z M10.53,21.89 c2.62,0.37,5.3,-0.28,7.44,-1.86 c0.2,-0.15,0.26,-0.44,0.13,-0.66 l-3.01,-5.22 c-0.19,-0.33,-0.67,-0.33,-0.87,0 l-4.04,6.99 c-0.17,0.3,0.01,0.7,0.35,0.75 Z" />
+    </group>
 </vector>
