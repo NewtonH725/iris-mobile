@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.newtonh725.irismobile"
         minSdk = 31
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.0.4"
+        versionCode = 6
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -53,6 +53,10 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    composeCompiler {
+        stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf"))
     }
 
     compileOptions {

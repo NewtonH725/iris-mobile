@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,17 +47,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
+import io.github.newtonh725.irismobile.core.culling.TargetSyncState
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.PickFlag
+import io.github.newtonh725.irismobile.decoder.AndroidImageDecoder
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
 import io.github.newtonh725.irismobile.ui.theme.badgeColors
 import io.github.newtonh725.irismobile.ui.theme.badgeLabel
 
-private const val THUMB_DECODE_EDGE = 360
+private const val THUMB_DECODE_EDGE = AndroidImageDecoder.SHARED_THUMB_DECODE_EDGE
 
 @Composable
 fun IrisGridView(
     assets: List<PhotoAsset>,
+    targetSyncByAssetId: Map<Long, TargetAssetStatus>,
     selectedIndex: Int,
     thumbSizeDp: Int,
     contentTopPaddingDp: Int,
@@ -63,6 +69,7 @@ fun IrisGridView(
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     onSelectIndex: (Int) -> Unit,
     onOpenSingle: (Int) -> Unit,
+    onRequestRemoveFromTarget: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val gridState = rememberLazyGridState()
@@ -107,13 +114,16 @@ fun IrisGridView(
             items = assets,
             key = { _, item -> item.id },
         ) { index, asset ->
+            val targetStatus = targetSyncByAssetId[asset.id] ?: TargetAssetStatus()
             IrisGridCard(
                 asset = asset,
+                targetStatus = targetStatus,
                 selected = (index == selectedIndex),
                 getCachedThumbnail = getCachedThumbnail,
                 loadThumbnail = loadThumbnail,
                 onClick = { onSelectIndex(index) },
                 onDoubleClick = { onOpenSingle(index) },
+                onBadgeRemoveTargetClick = { onRequestRemoveFromTarget(asset.id) },
             )
         }
     }
@@ -123,11 +133,13 @@ fun IrisGridView(
 @Composable
 private fun IrisGridCard(
     asset: PhotoAsset,
+    targetStatus: TargetAssetStatus,
     selected: Boolean,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     onClick: () -> Unit,
     onDoubleClick: () -> Unit,
+    onBadgeRemoveTargetClick: () -> Unit,
 ) {
     var thumbBitmap by remember(asset.id) {
         mutableStateOf(getCachedThumbnail(asset.id, THUMB_DECODE_EDGE))
@@ -140,10 +152,10 @@ private fun IrisGridCard(
     }
 
     val isRejected = asset.culling.pick == PickFlag.REJECTED
-    val statusBorderColor = when (asset.culling.pick) {
-        PickFlag.PICKED -> IrisColors.PickedGreen
-        PickFlag.REJECTED -> IrisColors.RejectedRed
-        PickFlag.NONE -> IrisColors.BorderSubtle
+    val statusBorderColor = when {
+        asset.culling.pick == PickFlag.REJECTED -> IrisColors.RejectedRed
+        asset.culling.pick == PickFlag.PICKED || targetStatus.isBackedUp -> IrisColors.PickedGreen
+        else -> IrisColors.BorderSubtle
     }
     val outerModifier = if (selected) {
         Modifier
@@ -190,28 +202,68 @@ private fun IrisGridCard(
                 )
             }
 
-            // Top-left pick/reject indicator
-            if (asset.culling.pick != PickFlag.NONE) {
-                val symbol = if (asset.culling.pick == PickFlag.PICKED) "●" else "✕"
-                val fg = if (asset.culling.pick == PickFlag.PICKED) {
-                    IrisColors.PickedGreen
-                } else {
-                    IrisColors.RejectedRed
-                }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xB8121212))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+            // Top-left pick/reject/target indicator
+            if (asset.culling.pick != PickFlag.NONE || targetStatus.state != TargetSyncState.NOT_COPIED) {
+                val badgeModifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xB8121212))
+                    .let { base ->
+                        if (targetStatus.isBackedUp) {
+                            base.clickable(onClick = onBadgeRemoveTargetClick)
+                        } else {
+                            base
+                        }
+                    }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+
+                Row(
+                    modifier = badgeModifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = symbol,
-                        color = fg,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    if (asset.culling.pick != PickFlag.NONE) {
+                        val symbol = if (asset.culling.pick == PickFlag.PICKED) "●" else "✕"
+                        val fg = if (asset.culling.pick == PickFlag.PICKED) {
+                            IrisColors.PickedGreen
+                        } else {
+                            IrisColors.RejectedRed
+                        }
+                        Text(
+                            text = symbol,
+                            color = fg,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    when (targetStatus.state) {
+                        TargetSyncState.COPIED -> {
+                            Text(
+                                text = "✓",
+                                color = IrisColors.PickedGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        TargetSyncState.QUEUED,
+                        TargetSyncState.COPYING -> {
+                            CircularProgressIndicator(
+                                color = IrisColors.AccentYellow,
+                                strokeWidth = 1.5.dp,
+                                modifier = Modifier.size(10.dp),
+                            )
+                        }
+                        TargetSyncState.ERROR -> {
+                            Text(
+                                text = "!",
+                                color = IrisColors.RejectedRed,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        TargetSyncState.NOT_COPIED -> Unit
+                    }
                 }
             }
 

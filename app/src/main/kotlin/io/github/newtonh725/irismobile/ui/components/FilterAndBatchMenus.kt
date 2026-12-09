@@ -18,12 +18,14 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -49,7 +51,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.newtonh725.irismobile.R
 import io.github.newtonh725.irismobile.core.exif.ExifSanitizer
+import io.github.newtonh725.irismobile.core.io.FileRef
 import io.github.newtonh725.irismobile.core.model.FilterMode
+import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.SortOrder
 import io.github.newtonh725.irismobile.storage.TrashStats
 import io.github.newtonh725.irismobile.ui.dialogs.AboutDialog
@@ -128,12 +132,21 @@ fun SelectedActionsMenuButton(
     selectedTargetDisplay: String,
     hasCustomTarget: Boolean,
     hasCurrentAsset: Boolean,
+    isCurrentBackedUp: Boolean,
+    copyIncludeJpg: Boolean,
+    autoAdvanceOnPick: Boolean,
+    failedTargetCount: Int,
     onCopyCurrent: () -> Unit,
     onMoveCurrent: () -> Unit,
+    onRequestRemoveCurrentFromTarget: () -> Unit,
+    onRetryFailedTargetCopies: () -> Unit,
+    onToggleCopyIncludeJpg: () -> Unit,
+    onToggleAutoAdvance: () -> Unit,
     onBatchCopyPicked: () -> Unit,
     onBatchMovePicked: () -> Unit,
     onBatchCopyRating3Plus: () -> Unit,
     onPickSelectedFolder: () -> Unit,
+    onUseLocalSelectedFolder: () -> Unit,
     onResetSelectedFolder: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -142,7 +155,7 @@ fun SelectedActionsMenuButton(
         IconButton(onClick = { expanded = true }) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
-                contentDescription = "Azioni Selezionate/",
+                contentDescription = "Azioni Target / Selezionate",
                 tint = IrisColors.AccentYellow,
             )
         }
@@ -155,7 +168,7 @@ fun SelectedActionsMenuButton(
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text("Destinazione:", color = IrisColors.TextSecondary, fontSize = 11.sp)
+                        Text("Cartella Target:", color = IrisColors.TextSecondary, fontSize = 11.sp)
                         Text(
                             text = selectedTargetDisplay,
                             color = IrisColors.AccentYellow,
@@ -171,9 +184,19 @@ fun SelectedActionsMenuButton(
                     onPickSelectedFolder()
                 },
             )
+            DropdownMenuItem(
+                text = { Text("Usa Selezionate/ in cartella corrente", color = IrisColors.TextPrimary) },
+                leadingIcon = {
+                    Icon(Icons.Rounded.FolderOpen, null, tint = IrisColors.TextSecondary)
+                },
+                onClick = {
+                    expanded = false
+                    onUseLocalSelectedFolder()
+                },
+            )
             if (hasCustomTarget) {
                 DropdownMenuItem(
-                    text = { Text("Ripristina predefinita", color = IrisColors.TextPrimary) },
+                    text = { Text("Chiedi Target alla prossima selezione", color = IrisColors.TextPrimary) },
                     leadingIcon = {
                         Icon(Icons.Rounded.Restore, null, tint = IrisColors.TextSecondary)
                     },
@@ -184,6 +207,49 @@ fun SelectedActionsMenuButton(
                 )
             }
             HorizontalDivider(color = IrisColors.BorderSubtle)
+            DropdownMenuItem(
+                text = { Text("Copia anche JPG abbinato", color = IrisColors.TextPrimary) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (copyIncludeJpg) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = null,
+                        tint = if (copyIncludeJpg) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                    )
+                },
+                onClick = onToggleCopyIncludeJpg,
+            )
+            DropdownMenuItem(
+                text = { Text("Auto-Advance dopo Pick (Shift+A)", color = IrisColors.TextPrimary) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (autoAdvanceOnPick) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = null,
+                        tint = if (autoAdvanceOnPick) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                    )
+                },
+                onClick = onToggleAutoAdvance,
+            )
+            HorizontalDivider(color = IrisColors.BorderSubtle)
+            if (isCurrentBackedUp) {
+                DropdownMenuItem(
+                    text = { Text("Rimuovi copia da Target (Shift+Canc)", color = IrisColors.RejectedRed) },
+                    leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null, tint = IrisColors.RejectedRed) },
+                    onClick = {
+                        expanded = false
+                        onRequestRemoveCurrentFromTarget()
+                    },
+                )
+            }
+            if (failedTargetCount > 0) {
+                DropdownMenuItem(
+                    text = { Text("Riprova copie fallite ($failedTargetCount)", color = IrisColors.AccentYellow) },
+                    leadingIcon = { Icon(Icons.Rounded.Refresh, null, tint = IrisColors.AccentYellow) },
+                    onClick = {
+                        expanded = false
+                        onRetryFailedTargetCopies()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Copia corrente (Shift+C)", color = IrisColors.TextPrimary) },
                 leadingIcon = { Icon(Icons.Rounded.FileCopy, null, tint = IrisColors.TextSecondary) },
@@ -236,6 +302,7 @@ fun OverflowMenuButton(
     sortOrder: SortOrder,
     autoHideTopBarFullscreen: Boolean,
     showThumbCullingRail: Boolean,
+    quickCullMode: Boolean,
     checkUpdatesOnStartup: Boolean,
     onOpenFolder: () -> Unit,
     onOpenSinglePhoto: () -> Unit,
@@ -246,6 +313,7 @@ fun OverflowMenuButton(
     onSortOrderChange: (SortOrder) -> Unit,
     onSetAutoHideTopBarFullscreen: (Boolean) -> Unit,
     onSetShowThumbCullingRail: (Boolean) -> Unit,
+    onToggleQuickCullMode: () -> Unit,
     onSetCheckUpdatesOnStartup: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
     onOpenDialog: (ActiveDialog) -> Unit,
@@ -392,6 +460,20 @@ fun OverflowMenuButton(
                 },
             )
             DropdownMenuItem(
+                text = { Text("Modalità Quick Cull (Q)", color = IrisColors.TextPrimary) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (quickCullMode) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = null,
+                        tint = if (quickCullMode) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onToggleQuickCullMode()
+                },
+            )
+            DropdownMenuItem(
                 text = { Text("Controlla aggiornamenti all'avvio", color = IrisColors.TextPrimary) },
                 leadingIcon = {
                     Icon(
@@ -448,8 +530,11 @@ fun OverflowMenuButton(
 fun IrisDialogs(
     activeDialog: ActiveDialog,
     trashStats: TrashStats,
+    pendingRemovalAsset: PhotoAsset?,
+    pendingRemovalRefs: List<FileRef>,
     onDismiss: () -> Unit,
     onConfirmEmptyTrash: () -> Unit,
+    onConfirmRemoveTargetCopy: () -> Unit,
 ) {
     when (activeDialog) {
         ActiveDialog.NONE -> Unit
@@ -483,6 +568,55 @@ fun IrisDialogs(
                         colors = ButtonDefaults.textButtonColors(contentColor = IrisColors.RejectedRed),
                     ) {
                         Text("Elimina definitivamente", fontWeight = FontWeight.SemiBold)
+                    }
+                },
+            )
+        }
+
+        ActiveDialog.REMOVE_TARGET_COPY_CONFIRM -> {
+            val fileListText = pendingRemovalRefs.joinToString("\n") { "• ${it.name}" }
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                containerColor = IrisColors.SurfaceCard,
+                titleContentColor = IrisColors.TextPrimary,
+                textContentColor = IrisColors.TextSecondary,
+                title = {
+                    Text(
+                        text = "Rimuovere la copia da Target?",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Verranno rimossi dalla cartella Target i seguenti file di ${pendingRemovalAsset?.stem ?: "questa foto"}:",
+                            fontSize = 13.sp,
+                        )
+                        if (fileListText.isNotEmpty()) {
+                            Text(
+                                text = fileListText,
+                                color = IrisColors.TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        Text(
+                            text = "I file originali nella cartella sorgente resteranno intatti.",
+                            fontSize = 12.sp,
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text("Annulla", color = IrisColors.TextPrimary)
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = onConfirmRemoveTargetCopy,
+                        colors = ButtonDefaults.textButtonColors(contentColor = IrisColors.RejectedRed),
+                    ) {
+                        Text("Rimuovi copia", fontWeight = FontWeight.SemiBold)
                     }
                 },
             )

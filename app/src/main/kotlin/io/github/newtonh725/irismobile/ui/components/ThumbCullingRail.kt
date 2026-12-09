@@ -12,9 +12,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,6 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
+import io.github.newtonh725.irismobile.core.culling.TargetSyncState
 import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
 
@@ -72,7 +77,8 @@ fun ThumbCullingLeftRail(
 
 @Composable
 fun ThumbCullingRightRail(
-    onCopyToSelected: () -> Unit,
+    targetStatus: TargetAssetStatus,
+    onTargetAction: () -> Unit,
     onShareRaw: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -81,14 +87,57 @@ fun ThumbCullingRightRail(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        RailActionButton(
-            icon = Icons.AutoMirrored.Rounded.DriveFileMove,
-            contentDescription = "Copia in Selezionate/",
-            tint = IrisColors.AccentYellow,
-            containerColor = IrisColors.PillBg,
-            borderColor = IrisColors.BorderSubtle,
-            onClick = onCopyToSelected,
-        )
+        when (targetStatus.state) {
+            TargetSyncState.COPIED -> {
+                RailActionButton(
+                    icon = Icons.Rounded.CloudDone,
+                    contentDescription = "In Target ✓ (tocca per rimuovere copia)",
+                    tint = IrisColors.PickedText,
+                    containerColor = IrisColors.PickedGreen,
+                    borderColor = IrisColors.PickedGreen,
+                    onClick = onTargetAction,
+                )
+            }
+            TargetSyncState.QUEUED,
+            TargetSyncState.COPYING -> {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(IrisColors.PillBg)
+                        .border(1.dp, IrisColors.AccentYellow, CircleShape)
+                        .clickable(onClick = onTargetAction)
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = IrisColors.AccentYellow,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            TargetSyncState.ERROR -> {
+                RailActionButton(
+                    icon = Icons.Rounded.ErrorOutline,
+                    contentDescription = "Errore copia Target (tocca per riprovare)",
+                    tint = IrisColors.RejectedRed,
+                    containerColor = IrisColors.PillBg,
+                    borderColor = IrisColors.RejectedRed,
+                    onClick = onTargetAction,
+                )
+            }
+            TargetSyncState.NOT_COPIED -> {
+                RailActionButton(
+                    icon = Icons.AutoMirrored.Rounded.DriveFileMove,
+                    contentDescription = "Copia in Target",
+                    tint = IrisColors.AccentYellow,
+                    containerColor = IrisColors.PillBg,
+                    borderColor = IrisColors.BorderSubtle,
+                    onClick = onTargetAction,
+                )
+            }
+        }
         RailActionButton(
             icon = Icons.Rounded.Share,
             contentDescription = "Condividi / Apri RAW",

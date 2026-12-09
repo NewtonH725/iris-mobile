@@ -33,6 +33,9 @@ interface IrisShortcutActions {
     fun clearPickFlag()
     fun setRating(rating: Int)
     fun trashCurrentAsset()
+    fun requestRemoveCurrentFromTarget()
+    fun toggleQuickCullMode()
+    fun toggleAutoAdvance()
     fun copyCurrentToSelected()
     fun moveCurrentToSelected()
     fun undo()
@@ -112,6 +115,18 @@ fun handleIrisKeyEvent(
         }
         shift && event.key == Key.M -> {
             actions.moveCurrentToSelected()
+            true
+        }
+        shift && event.key == Key.A -> {
+            actions.toggleAutoAdvance()
+            true
+        }
+        shift && event.key == Key.Delete -> {
+            actions.requestRemoveCurrentFromTarget()
+            true
+        }
+        event.key == Key.Q -> {
+            actions.toggleQuickCullMode()
             true
         }
         event.key == Key.DirectionRight || event.key == Key.PageDown || event.key == Key.Spacebar -> {

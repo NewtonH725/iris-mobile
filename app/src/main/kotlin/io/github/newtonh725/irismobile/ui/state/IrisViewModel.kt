@@ -7,8 +7,12 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.newtonh725.irismobile.BuildConfig
+import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
+import io.github.newtonh725.irismobile.core.culling.TargetBackupMatcher
+import io.github.newtonh725.irismobile.core.culling.TargetSyncState
 import io.github.newtonh725.irismobile.core.culling.UndoAction
 import io.github.newtonh725.irismobile.core.culling.UndoManager
+import io.github.newtonh725.irismobile.core.io.FileRef
 import io.github.newtonh725.irismobile.core.model.CullingMetadata
 import io.github.newtonh725.irismobile.core.model.FilterMode
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
@@ -22,6 +26,7 @@ import io.github.newtonh725.irismobile.storage.AndroidPhotoStorage
 import io.github.newtonh725.irismobile.storage.ConfigRepository
 import io.github.newtonh725.irismobile.storage.IrisConfig
 import io.github.newtonh725.irismobile.storage.OpenedLocation
+import io.github.newtonh725.irismobile.storage.TargetSyncQueue
 import io.github.newtonh725.irismobile.updater.ApkInstaller
 import io.github.newtonh725.irismobile.updater.GitHubUpdater
 import io.github.newtonh725.irismobile.updater.UpdateCheckResult
@@ -45,21 +50,30 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val configRepo = ConfigRepository(application)
     private val storage = AndroidPhotoStorage(application, configRepo)
     private val cullingExecutor = AndroidCullingExecutor(application, storage)
+    private val ioQueue = TargetSyncQueue(cullingExecutor)
     private val decoder = AndroidImageDecoder(application, storage)
     private val cacheManager = ImageCacheManager(decoder)
     private val undoManager = UndoManager(maxSize = 30)
     private val removedAssetsCache = HashMap<Long, PhotoAsset>()
+    private val userModifiedAssetIds = HashSet<Long>()
 
     private var currentTreeUri: Uri? = null
     private var currentPosixDir: File? = null
     private var fullscreenHideJob: Job? = null
     private var topBarHideJob: Job? = null
     private var snackbarDismissJob: Job? = null
+    private var targetScanJob: Job? = null
+    private var xmpHydrationJob: Job? = null
+    private var pendingDirectCopyAssetId: Long? = null
+    private var pendingDirectCopyShouldAutoAdvance: Boolean = false
     private var startupUpdateCheckDone = false
     private var pendingInstallApkFile: File? = null
 
     private val _installApkEvents = MutableSharedFlow<File>(extraBufferCapacity = 1)
     val installApkEvents: SharedFlow<File> = _installApkEvents.asSharedFlow()
+
+    private val _requestTargetFolderPickerEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val requestTargetFolderPickerEvents: SharedFlow<Unit> = _requestTargetFolderPickerEvents.asSharedFlow()
 
     private val _uiState = MutableStateFlow(
         IrisUiState(hasAllFilesAccess = storage.isAllFilesAccessGranted()),
@@ -80,38 +94,50 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            ioQueue.pendingCopyCount.collect { count ->
+                _uiState.update { it.copy(targetQueuePendingCount = count) }
+            }
+        }
+        viewModelScope.launch {
             configRepo.configFlow
                 .catch { emit(IrisConfig()) }
                 .collect { cfg ->
-                    val targetLabel = if (cfg.selectedTargetUri.isNullOrBlank()) {
-                        "Selezionate (cartella corrente)"
-                    } else {
-                        withContext(Dispatchers.IO) {
+                    val targetLabel = when (cfg.selectedTargetUri) {
+                        null -> "Scegli Target…"
+                        IrisConfig.LOCAL_SELEZIONATE_SENTINEL -> "Selezionate (cartella corrente)"
+                        else -> withContext(Dispatchers.IO) {
                             runCatching {
                                 storage.resolveTreeDisplayName(Uri.parse(cfg.selectedTargetUri))
-                            }.getOrDefault("Selezionate")
+                            }.getOrDefault("Target")
                         }
                     }
-                _uiState.update {
-                    it.copy(
-                        showExifPanel = cfg.exifPanelOpen,
-                        filmstripOpen = cfg.filmstripOpen,
-                        gridThumbSizeDp = cfg.gridThumbSizeDp,
-                        checkUpdatesOnStartup = cfg.checkUpdatesOnStartup,
-                        selectedTargetUri = cfg.selectedTargetUri,
-                        selectedTargetDisplay = targetLabel,
-                        autoHideTopBarFullscreen = cfg.autoHideTopBarFullscreen,
-                        showThumbCullingRail = cfg.showThumbCullingRail,
-                        lastOpenedFolderUri = cfg.lastOpenedFolderUri,
+                    _uiState.update {
+                        it.copy(
+                            showExifPanel = cfg.exifPanelOpen,
+                            filmstripOpen = cfg.filmstripOpen,
+                            gridThumbSizeDp = cfg.gridThumbSizeDp,
+                            checkUpdatesOnStartup = cfg.checkUpdatesOnStartup,
+                            selectedTargetUri = cfg.selectedTargetUri,
+                            selectedTargetDisplay = targetLabel,
+                            autoHideTopBarFullscreen = cfg.autoHideTopBarFullscreen,
+                            showThumbCullingRail = cfg.showThumbCullingRail,
+                            lastOpenedFolderUri = cfg.lastOpenedFolderUri,
+                            copyIncludeJpg = cfg.copyIncludeJpg,
+                            autoAdvanceOnPick = cfg.autoAdvanceOnPick,
+                            quickCullMode = cfg.quickCullMode,
+                        )
+                    }
+                    cacheManager.setExtendedMetadataEnabled(
+                        enabled = cfg.exifPanelOpen && !cfg.quickCullMode,
+                        currentAsset = _uiState.value.currentAsset,
                     )
-                }
-                if (!startupUpdateCheckDone) {
-                    startupUpdateCheckDone = true
-                    if (cfg.checkUpdatesOnStartup) {
-                        checkForUpdates(manual = false)
+                    if (!startupUpdateCheckDone) {
+                        startupUpdateCheckDone = true
+                        if (cfg.checkUpdatesOnStartup) {
+                            checkForUpdates(manual = false)
+                        }
                     }
                 }
-            }
         }
     }
 
@@ -243,12 +269,21 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             onSuccess = { location ->
                 currentTreeUri = location.treeUri
                 currentPosixDir = location.posixDir
+                ioQueue.clearAllPending()
+                xmpHydrationJob?.cancel()
+                targetScanJob?.cancel()
+                pendingDirectCopyAssetId = null
+                userModifiedAssetIds.clear()
                 undoManager.clear()
                 removedAssetsCache.clear()
                 cacheManager.clear()
 
                 val filter = _uiState.value.filterMode
-                val filtered = location.assets.filter { it.matches(filter) }
+                val filtered = if (filter == FilterMode.ALL) {
+                    location.assets
+                } else {
+                    location.assets.filter { it.matches(filter) }
+                }
                 val targetAssetId = location.assets.getOrNull(location.initialIndex)?.id
                 val targetIndex = if (targetAssetId != null) {
                     filtered.indexOfFirst { it.id == targetAssetId }.coerceAtLeast(0)
@@ -261,6 +296,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                         allAssets = location.assets,
                         filteredAssets = filtered,
                         filterCounts = FilterCounts.from(location.assets),
+                        targetSyncByAssetId = emptyMap(),
+                        pendingRemovalAsset = null,
+                        pendingRemovalRefs = emptyList(),
                         currentIndex = targetIndex,
                         viewMode = ViewMode.SINGLE,
                         enteredSingleFromGrid = false,
@@ -275,12 +313,81 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     showSnackbar("Nessun file RAW o immagine trovato in ${location.folderTitle}")
                 }
                 cacheManager.selectPhoto(filtered, targetIndex)
+
+                if (location.needsBackgroundXmpHydration) {
+                    hydrateXmpInBackground(location.assets)
+                }
+                refreshTargetBackupStatuses()
             },
             onFailure = { err ->
                 _uiState.update { it.copy(isScanning = false) }
                 showSnackbar(err.message ?: "Errore durante l'apertura")
             },
         )
+    }
+
+    private fun hydrateXmpInBackground(initialAssets: List<PhotoAsset>) {
+        xmpHydrationJob?.cancel()
+        xmpHydrationJob = viewModelScope.launch {
+            val loadedMap = storage.readXmpBatch(initialAssets)
+            if (loadedMap.isEmpty()) return@launch
+            _uiState.update { state ->
+                val updatedAll = state.allAssets.map { asset ->
+                    if (asset.id in userModifiedAssetIds) {
+                        asset
+                    } else {
+                        val meta = loadedMap[asset.id]
+                        if (meta != null && meta != asset.culling) asset.copy(culling = meta) else asset
+                    }
+                }
+                val updatedFiltered = if (state.filterMode == FilterMode.ALL) {
+                    updatedAll
+                } else {
+                    updatedAll.filter { it.matches(state.filterMode) }
+                }
+                val prevId = state.selectedAssetId
+                val nextIdx = prevId?.let { id -> updatedFiltered.indexOfFirst { it.id == id } }
+                    ?.takeIf { it >= 0 }
+                    ?: state.currentIndex.coerceIn(0, (updatedFiltered.size - 1).coerceAtLeast(0))
+                state.copy(
+                    allAssets = updatedAll,
+                    filteredAssets = updatedFiltered,
+                    filterCounts = FilterCounts.from(updatedAll),
+                    currentIndex = nextIdx,
+                )
+            }
+        }
+    }
+
+    private fun refreshTargetBackupStatuses(overrideTargetUri: String? = _uiState.value.selectedTargetUri) {
+        targetScanJob?.cancel()
+        val assets = _uiState.value.allAssets
+        if (assets.isEmpty() || overrideTargetUri.isNullOrBlank()) {
+            _uiState.update { state ->
+                val pendingOnly = state.targetSyncByAssetId.filterValues { it.isPending }
+                state.copy(targetSyncByAssetId = pendingOnly)
+            }
+            return
+        }
+
+        targetScanJob = viewModelScope.launch {
+            val entries = cullingExecutor.listTargetEntries(
+                selectedTargetUri = overrideTargetUri,
+                treeUri = currentTreeUri,
+                posixDir = currentPosixDir,
+            )
+            val matched = TargetBackupMatcher.matchAssetsAgainstTarget(assets, entries)
+            _uiState.update { state ->
+                val merged = HashMap<Long, TargetAssetStatus>(matched.size + 4)
+                merged.putAll(matched)
+                for ((id, status) in state.targetSyncByAssetId) {
+                    if (status.isPending) {
+                        merged[id] = status
+                    }
+                }
+                state.copy(targetSyncByAssetId = merged)
+            }
+        }
     }
 
     // --- Navigation & View Mode ---
@@ -386,6 +493,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setShowExifPanel(show: Boolean) {
         _uiState.update { it.copy(showExifPanel = show) }
+        cacheManager.setExtendedMetadataEnabled(
+            enabled = show && !_uiState.value.quickCullMode,
+            currentAsset = _uiState.value.currentAsset,
+        )
         viewModelScope.launch { configRepo.setExifPanelOpen(show) }
         onUserInteraction()
     }
@@ -436,13 +547,94 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSelectedTargetFolder(uri: Uri) {
         storage.takePersistablePermissionIfPossible(uri, persistPermission = true)
-        viewModelScope.launch { configRepo.setSelectedTargetUri(uri.toString()) }
-        showSnackbar("Destinazione Selezionate: ${storage.resolveTreeDisplayName(uri)}")
+        val uriString = uri.toString()
+        val displayName = storage.resolveTreeDisplayName(uri)
+        _uiState.update {
+            it.copy(
+                selectedTargetUri = uriString,
+                selectedTargetDisplay = displayName,
+            )
+        }
+        viewModelScope.launch { configRepo.setSelectedTargetUri(uriString) }
+        refreshTargetBackupStatuses(overrideTargetUri = uriString)
+
+        val pendingId = pendingDirectCopyAssetId
+        val shouldAdvance = pendingDirectCopyShouldAutoAdvance
+        pendingDirectCopyAssetId = null
+        pendingDirectCopyShouldAutoAdvance = false
+        if (pendingId != null) {
+            val asset = _uiState.value.allAssets.firstOrNull { it.id == pendingId }
+            if (asset != null) {
+                enqueueDirectCopyToTarget(
+                    asset = asset,
+                    targetUriOverride = uriString,
+                    previousMeta = asset.culling.copy(pick = PickFlag.NONE),
+                    updatedMeta = asset.culling,
+                    recordCombinedUndo = true,
+                )
+                if (shouldAdvance && _uiState.value.viewMode == ViewMode.SINGLE &&
+                    _uiState.value.currentAsset?.id == asset.id
+                ) {
+                    nextPhoto()
+                }
+            }
+        } else {
+            showSnackbar("Cartella Target: $displayName")
+        }
+    }
+
+    fun useLocalSelectedFolder() {
+        val sentinel = IrisConfig.LOCAL_SELEZIONATE_SENTINEL
+        _uiState.update {
+            it.copy(
+                selectedTargetUri = sentinel,
+                selectedTargetDisplay = "Selezionate (cartella corrente)",
+            )
+        }
+        viewModelScope.launch { configRepo.setSelectedTargetUri(sentinel) }
+        refreshTargetBackupStatuses(overrideTargetUri = sentinel)
+        showSnackbar("Cartella Target: Selezionate (cartella corrente)")
     }
 
     fun resetSelectedTargetFolder() {
+        pendingDirectCopyAssetId = null
+        pendingDirectCopyShouldAutoAdvance = false
         viewModelScope.launch { configRepo.setSelectedTargetUri(null) }
-        showSnackbar("Destinazione Selezionate ripristinata (cartella corrente)")
+        refreshTargetBackupStatuses(overrideTargetUri = null)
+        showSnackbar("Cartella Target azzerata: verrà chiesta alla prossima selezione")
+    }
+
+    fun onTargetFolderPickCancelled() {
+        if (pendingDirectCopyAssetId != null) {
+            pendingDirectCopyAssetId = null
+            pendingDirectCopyShouldAutoAdvance = false
+            showSnackbar("Seleziona una cartella Target per copiare automaticamente la foto")
+        }
+    }
+
+    fun toggleCopyIncludeJpg() {
+        val next = !_uiState.value.copyIncludeJpg
+        _uiState.update { it.copy(copyIncludeJpg = next) }
+        viewModelScope.launch { configRepo.setCopyIncludeJpg(next) }
+        showSnackbar(if (next) "Copia Target: RAW + JPG + XMP" else "Copia Target: solo RAW + XMP")
+    }
+
+    fun toggleAutoAdvanceOnPick() {
+        val next = !_uiState.value.autoAdvanceOnPick
+        _uiState.update { it.copy(autoAdvanceOnPick = next) }
+        viewModelScope.launch { configRepo.setAutoAdvanceOnPick(next) }
+        showSnackbar(if (next) "Auto-Advance attivo" else "Auto-Advance disattivato")
+    }
+
+    fun toggleQuickCullMode() {
+        val next = !_uiState.value.quickCullMode
+        _uiState.update { it.copy(quickCullMode = next) }
+        cacheManager.setExtendedMetadataEnabled(
+            enabled = _uiState.value.showExifPanel && !next,
+            currentAsset = _uiState.value.currentAsset,
+        )
+        viewModelScope.launch { configRepo.setQuickCullMode(next) }
+        showSnackbar(if (next) "Modalità Quick Cull attiva" else "Modalità Quick Cull disattivata")
     }
 
     // --- Fullscreen ---
@@ -519,15 +711,250 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePickFlag(flag: PickFlag) {
-        val asset = _uiState.value.currentAsset ?: return
+        val state = _uiState.value
+        val asset = state.currentAsset ?: return
         val nextPick = if (flag == PickFlag.NONE || asset.culling.pick == flag) PickFlag.NONE else flag
-        applyCullingUpdate(asset, asset.culling.copy(pick = nextPick), recordUndo = true)
+        val updatedMeta = asset.culling.copy(pick = nextPick)
+
+        if (flag == PickFlag.PICKED && nextPick == PickFlag.PICKED) {
+            val targetStatus = state.targetStatusFor(asset.id)
+            val targetUri = state.selectedTargetUri
+
+            if (targetUri.isNullOrBlank()) {
+                applyCullingUpdate(asset, updatedMeta, recordUndo = true)
+                pendingDirectCopyAssetId = asset.id
+                pendingDirectCopyShouldAutoAdvance = state.autoAdvanceOnPick
+                _requestTargetFolderPickerEvents.tryEmit(Unit)
+                return
+            }
+
+            if (targetStatus.state != TargetSyncState.COPIED && !targetStatus.isPending) {
+                val updatedAsset = applyCullingUpdate(asset, updatedMeta, recordUndo = false)
+                enqueueDirectCopyToTarget(
+                    asset = updatedAsset,
+                    targetUriOverride = targetUri,
+                    previousMeta = asset.culling,
+                    updatedMeta = updatedMeta,
+                    recordCombinedUndo = true,
+                )
+            } else {
+                applyCullingUpdate(asset, updatedMeta, recordUndo = true)
+            }
+
+            if (state.autoAdvanceOnPick && state.viewMode == ViewMode.SINGLE) {
+                nextPhoto()
+            }
+            return
+        }
+
+        if (flag == PickFlag.PICKED && nextPick == PickFlag.NONE) {
+            val targetStatus = state.targetStatusFor(asset.id)
+            if (targetStatus.isPending) {
+                ioQueue.cancelPendingOrRunningCopy(asset.id)
+                updateTargetStatus(asset.id, null)
+            }
+            applyCullingUpdate(asset, updatedMeta, recordUndo = true)
+            return
+        }
+
+        applyCullingUpdate(asset, updatedMeta, recordUndo = true)
     }
 
     fun clearPickFlag() {
         val asset = _uiState.value.currentAsset ?: return
         if (asset.culling.pick != PickFlag.NONE) {
+            if (_uiState.value.targetStatusFor(asset.id).isPending) {
+                ioQueue.cancelPendingOrRunningCopy(asset.id)
+                updateTargetStatus(asset.id, null)
+            }
             applyCullingUpdate(asset, asset.culling.copy(pick = PickFlag.NONE), recordUndo = true)
+        }
+    }
+
+    fun onTargetActionForCurrent() {
+        val state = _uiState.value
+        val asset = state.currentAsset ?: return
+        val status = state.targetStatusFor(asset.id)
+        when (status.state) {
+            TargetSyncState.COPIED -> requestRemoveTargetCopy(asset.id)
+            TargetSyncState.QUEUED,
+            TargetSyncState.COPYING -> {
+                ioQueue.cancelPendingOrRunningCopy(asset.id)
+                updateTargetStatus(asset.id, null)
+                showSnackbar("Copia annullata (${asset.stem})")
+            }
+            TargetSyncState.NOT_COPIED,
+            TargetSyncState.ERROR -> {
+                val targetUri = state.selectedTargetUri
+                val updatedAsset = if (asset.culling.pick != PickFlag.PICKED) {
+                    applyCullingUpdate(asset, asset.culling.copy(pick = PickFlag.PICKED), recordUndo = false)
+                } else {
+                    asset
+                }
+                if (targetUri.isNullOrBlank()) {
+                    pendingDirectCopyAssetId = updatedAsset.id
+                    pendingDirectCopyShouldAutoAdvance = false
+                    _requestTargetFolderPickerEvents.tryEmit(Unit)
+                } else {
+                    enqueueDirectCopyToTarget(
+                        asset = updatedAsset,
+                        targetUriOverride = targetUri,
+                        previousMeta = asset.culling,
+                        updatedMeta = updatedAsset.culling,
+                        recordCombinedUndo = updatedAsset.culling != asset.culling,
+                    )
+                }
+            }
+        }
+    }
+
+    fun requestRemoveTargetCopy(assetId: Long) {
+        val state = _uiState.value
+        val asset = state.allAssets.firstOrNull { it.id == assetId } ?: return
+        val status = state.targetStatusFor(assetId)
+        if (!status.isBackedUp || status.targetRefs.isEmpty()) {
+            showSnackbar("Nessuna copia verificata trovata in Target")
+            return
+        }
+        _uiState.update {
+            it.copy(
+                pendingRemovalAsset = asset,
+                pendingRemovalRefs = status.targetRefs,
+                activeDialog = ActiveDialog.REMOVE_TARGET_COPY_CONFIRM,
+            )
+        }
+    }
+
+    fun confirmRemoveTargetCopy() {
+        val state = _uiState.value
+        val asset = state.pendingRemovalAsset ?: run {
+            dismissDialog()
+            return
+        }
+        val refs = state.pendingRemovalRefs
+        _uiState.update {
+            it.copy(
+                activeDialog = ActiveDialog.NONE,
+                pendingRemovalAsset = null,
+                pendingRemovalRefs = emptyList(),
+            )
+        }
+        if (refs.isEmpty()) return
+
+        updateTargetStatus(asset.id, null)
+        undoManager.push(
+            UndoAction.RemovedFromTarget(
+                assetId = asset.id,
+                stem = asset.stem,
+                removedRefs = refs,
+            ),
+        )
+        _uiState.update { it.copy(canUndo = undoManager.canUndo) }
+
+        ioQueue.enqueueRemoveFromTarget(refs) { res ->
+            res.onFailure { err ->
+                showSnackbar(err.message ?: "Impossibile rimuovere la copia da Target")
+            }
+        }
+        showSnackbar("Rimossa copia da Target (${asset.stem})", action = SnackbarAction.UNDO)
+    }
+
+    fun retryFailedTargetCopies() {
+        val state = _uiState.value
+        val targetUri = state.selectedTargetUri
+        if (targetUri.isNullOrBlank()) {
+            _requestTargetFolderPickerEvents.tryEmit(Unit)
+            return
+        }
+        val failedIds = state.targetSyncByAssetId
+            .filterValues { it.state == TargetSyncState.ERROR }
+            .keys
+        if (failedIds.isEmpty()) return
+        for (id in failedIds) {
+            val asset = state.allAssets.firstOrNull { it.id == id } ?: continue
+            enqueueDirectCopyToTarget(
+                asset = asset,
+                targetUriOverride = targetUri,
+                previousMeta = asset.culling,
+                updatedMeta = asset.culling,
+                recordCombinedUndo = false,
+            )
+        }
+    }
+
+    private fun enqueueDirectCopyToTarget(
+        asset: PhotoAsset,
+        targetUriOverride: String,
+        previousMeta: CullingMetadata,
+        updatedMeta: CullingMetadata,
+        recordCombinedUndo: Boolean,
+    ) {
+        updateTargetStatus(asset.id, TargetAssetStatus(state = TargetSyncState.QUEUED))
+        ioQueue.enqueueCopy(
+            asset = asset,
+            includeJpg = _uiState.value.copyIncludeJpg,
+            latestMetadata = updatedMeta,
+            selectedTargetUri = targetUriOverride,
+            treeUri = currentTreeUri,
+            posixDir = currentPosixDir,
+            onCopyingStarted = { id ->
+                updateTargetStatus(id, TargetAssetStatus(state = TargetSyncState.COPYING))
+            },
+            onSuccess = { id, refs ->
+                updateTargetStatus(
+                    id,
+                    TargetAssetStatus(
+                        state = TargetSyncState.COPIED,
+                        targetRefs = refs,
+                    ),
+                )
+                if (recordCombinedUndo) {
+                    undoManager.push(
+                        UndoAction.DirectPickAndCopy(
+                            assetId = id,
+                            stem = asset.stem,
+                            previousMeta = previousMeta,
+                            updatedMeta = updatedMeta,
+                            copiedRefs = refs,
+                        ),
+                    )
+                    _uiState.update { it.copy(canUndo = undoManager.canUndo) }
+                } else {
+                    undoManager.push(
+                        UndoAction.CopiedToSelected(
+                            assetId = id,
+                            stem = asset.stem,
+                            copiedRefs = refs,
+                        ),
+                    )
+                    _uiState.update { it.copy(canUndo = undoManager.canUndo) }
+                }
+            },
+            onError = { id, msg ->
+                updateTargetStatus(
+                    id,
+                    TargetAssetStatus(
+                        state = TargetSyncState.ERROR,
+                        errorMessage = msg,
+                    ),
+                )
+                showSnackbar(
+                    message = "Errore copia ${asset.stem}: $msg",
+                    action = SnackbarAction.RETRY_TARGET_COPIES,
+                )
+            },
+        )
+    }
+
+    private fun updateTargetStatus(assetId: Long, status: TargetAssetStatus?) {
+        _uiState.update { state ->
+            val nextMap = HashMap(state.targetSyncByAssetId)
+            if (status == null || status.state == TargetSyncState.NOT_COPIED) {
+                nextMap.remove(assetId)
+            } else {
+                nextMap[assetId] = status
+            }
+            state.copy(targetSyncByAssetId = nextMap)
         }
     }
 
@@ -535,8 +962,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         asset: PhotoAsset,
         updatedMeta: CullingMetadata,
         recordUndo: Boolean,
-    ) {
-        if (asset.culling == updatedMeta) return
+    ): PhotoAsset {
+        if (asset.culling == updatedMeta) return asset
+        userModifiedAssetIds.add(asset.id)
         if (recordUndo) {
             undoManager.push(
                 UndoAction.MetadataChange(
@@ -548,22 +976,35 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        replaceAssetInState(asset.copy(culling = updatedMeta))
+        val updatedAsset = asset.copy(culling = updatedMeta)
+        replaceAssetInState(updatedAsset)
 
-        viewModelScope.launch {
-            val savedXmpRef = cullingExecutor.writeXmpAtomic(
-                asset = asset,
-                updated = updatedMeta,
-                treeUri = currentTreeUri,
-                posixDir = currentPosixDir,
-            )
-            if (savedXmpRef != null) {
-                val latest = _uiState.value.allAssets.firstOrNull { it.id == asset.id }
+        val currentStatus = _uiState.value.targetStatusFor(asset.id)
+        val targetRefsForSync = if (currentStatus.isBackedUp) currentStatus.targetRefs else null
+
+        ioQueue.enqueueXmpWrite(
+            asset = asset,
+            updatedMeta = updatedMeta,
+            treeUri = currentTreeUri,
+            posixDir = currentPosixDir,
+            selectedTargetUri = _uiState.value.selectedTargetUri,
+            targetRefsForSync = targetRefsForSync,
+            onSourceXmpWritten = { id, savedXmpRef ->
+                val latest = _uiState.value.allAssets.firstOrNull { it.id == id }
                 if (latest != null && latest.xmpRef != savedXmpRef) {
                     replaceAssetInState(latest.copy(xmpRef = savedXmpRef))
                 }
-            }
-        }
+            },
+            onTargetXmpSynced = { id, targetXmpRef ->
+                val latestStatus = _uiState.value.targetStatusFor(id)
+                if (latestStatus.isBackedUp) {
+                    val updatedRefs = latestStatus.targetRefs
+                        .filterNot { it.name.endsWith(".xmp", ignoreCase = true) } + targetXmpRef
+                    updateTargetStatus(id, latestStatus.copy(targetRefs = updatedRefs))
+                }
+            },
+        )
+        return updatedAsset
     }
 
     // --- Trash (.iris_trash/) ---
@@ -571,22 +1012,23 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun trashCurrentAsset() {
         val asset = _uiState.value.currentAsset ?: return
         removedAssetsCache[asset.id] = asset
+        if (_uiState.value.targetStatusFor(asset.id).isPending) {
+            updateTargetStatus(asset.id, null)
+        }
         removeAssetsFromLists(setOf(asset.id))
 
-        viewModelScope.launch {
-            val result = cullingExecutor.trashAsset(
-                asset = asset,
-                treeUri = currentTreeUri,
-                posixDir = currentPosixDir,
-            )
+        ioQueue.enqueueTrash(
+            asset = asset,
+            treeUri = currentTreeUri,
+            posixDir = currentPosixDir,
+        ) { result ->
             result.fold(
                 onSuccess = { trashAction ->
                     undoManager.push(trashAction)
                     _uiState.update { it.copy(canUndo = undoManager.canUndo) }
-                    showSnackbar("Spostata nel cestino (${asset.stem})", showUndoAction = true)
+                    showSnackbar("Spostata nel cestino (${asset.stem})", action = SnackbarAction.UNDO)
                 },
                 onFailure = { err ->
-                    // Reinsert cleanly if I/O failed
                     removedAssetsCache.remove(asset.id)?.let { restoreAssetIntoLists(it) }
                     showSnackbar(err.message ?: "Impossibile spostare nel cestino")
                 },
@@ -676,8 +1118,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         move: Boolean,
         label: String,
     ) {
+        val showSpinner = targets.size > 1
         viewModelScope.launch {
-            _uiState.update { it.copy(isBatchRunning = true) }
+            if (showSpinner) {
+                _uiState.update { it.copy(isBatchRunning = true) }
+            }
             val result = cullingExecutor.copyOrMoveAssetsToSelected(
                 assetsToProcess = targets,
                 move = move,
@@ -685,14 +1130,28 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 treeUri = currentTreeUri,
                 posixDir = currentPosixDir,
             )
-            _uiState.update { it.copy(isBatchRunning = false) }
+            if (showSpinner) {
+                _uiState.update { it.copy(isBatchRunning = false) }
+            }
             result.fold(
                 onSuccess = { op ->
                     for (act in op.undoActions) {
-                        if (act is UndoAction.MovedToSelected) {
-                            targets.firstOrNull { it.id == act.assetId }?.let {
-                                removedAssetsCache[it.id] = it
+                        when (act) {
+                            is UndoAction.MovedToSelected -> {
+                                targets.firstOrNull { it.id == act.assetId }?.let {
+                                    removedAssetsCache[it.id] = it
+                                }
                             }
+                            is UndoAction.CopiedToSelected -> {
+                                updateTargetStatus(
+                                    act.assetId,
+                                    TargetAssetStatus(
+                                        state = TargetSyncState.COPIED,
+                                        targetRefs = act.copiedRefs,
+                                    ),
+                                )
+                            }
+                            else -> Unit
                         }
                         undoManager.push(act)
                     }
@@ -710,7 +1169,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                             append(" (già presente con stessa dimensione)")
                         }
                     }
-                    showSnackbar(msg, showUndoAction = op.undoActions.isNotEmpty())
+                    showSnackbar(
+                        message = msg,
+                        action = if (op.undoActions.isNotEmpty()) SnackbarAction.UNDO else SnackbarAction.NONE,
+                    )
                 },
                 onFailure = { err ->
                     showSnackbar(err.message ?: "Errore operazione Selezionate/")
@@ -734,10 +1196,42 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     showSnackbar("Annullata modifica su ${action.stem}")
                 }
             }
+            is UndoAction.DirectPickAndCopy -> {
+                val target = _uiState.value.allAssets.firstOrNull { it.id == action.assetId }
+                    ?: removedAssetsCache[action.assetId]
+                if (target != null) {
+                    applyCullingUpdate(target, action.previousMeta, recordUndo = false)
+                }
+                ioQueue.cancelPendingOrRunningCopy(action.assetId)
+                updateTargetStatus(action.assetId, null)
+                if (action.copiedRefs.isNotEmpty()) {
+                    ioQueue.enqueueUndoFileOperation(action, currentTreeUri, currentPosixDir) { res ->
+                        res.onFailure { err ->
+                            showSnackbar(err.message ?: "Errore annullamento copia Target")
+                        }
+                    }
+                }
+                showSnackbar("Annullata selezione e copia Target: ${action.stem}")
+            }
+            is UndoAction.RemovedFromTarget -> {
+                val target = _uiState.value.allAssets.firstOrNull { it.id == action.assetId }
+                val targetUri = _uiState.value.selectedTargetUri
+                if (target != null && !targetUri.isNullOrBlank()) {
+                    enqueueDirectCopyToTarget(
+                        asset = target,
+                        targetUriOverride = targetUri,
+                        previousMeta = target.culling,
+                        updatedMeta = target.culling,
+                        recordCombinedUndo = false,
+                    )
+                    showSnackbar("Ripristino copia in Target: ${action.stem}")
+                } else {
+                    showSnackbar("Impossibile ripristinare la copia: sorgente o Target non disponibile")
+                }
+            }
             is UndoAction.Trashed,
             is UndoAction.MovedToSelected -> {
-                viewModelScope.launch {
-                    val res = cullingExecutor.undoFileOperation(action, currentTreeUri, currentPosixDir)
+                ioQueue.enqueueUndoFileOperation(action, currentTreeUri, currentPosixDir) { res ->
                     res.fold(
                         onSuccess = {
                             val restored = removedAssetsCache.remove(action.assetId)
@@ -753,8 +1247,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             is UndoAction.CopiedToSelected -> {
-                viewModelScope.launch {
-                    val res = cullingExecutor.undoFileOperation(action, currentTreeUri, currentPosixDir)
+                updateTargetStatus(action.assetId, null)
+                ioQueue.enqueueUndoFileOperation(action, currentTreeUri, currentPosixDir) { res ->
                     res.fold(
                         onSuccess = { showSnackbar("Rimossa copia Selezionate: ${action.stem}") },
                         onFailure = { err -> showSnackbar(err.message ?: "Errore annullamento copia") },
@@ -817,15 +1311,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissDialog() {
-        _uiState.update { it.copy(activeDialog = ActiveDialog.NONE) }
-    }
-
-    fun updateZoomState(scale: Float, fitScale: Float, isFitMode: Boolean) {
         _uiState.update {
             it.copy(
-                zoomScale = scale,
-                fitScale = fitScale,
-                isFitMode = isFitMode,
+                activeDialog = ActiveDialog.NONE,
+                pendingRemovalAsset = null,
+                pendingRemovalRefs = emptyList(),
             )
         }
     }
@@ -835,9 +1325,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(snackbarNotice = null) }
     }
 
-    fun showSnackbar(message: String, showUndoAction: Boolean = false) {
+    fun showSnackbar(
+        message: String,
+        action: SnackbarAction = SnackbarAction.NONE,
+    ) {
         snackbarDismissJob?.cancel()
-        _uiState.update { it.copy(snackbarNotice = SnackbarNotice(message, showUndoAction)) }
+        _uiState.update { it.copy(snackbarNotice = SnackbarNotice(message, action)) }
         snackbarDismissJob = viewModelScope.launch {
             delay(SNACKBAR_DURATION_MS)
             _uiState.update { it.copy(snackbarNotice = null) }
@@ -849,8 +1342,21 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         var newSelectedIndex = 0
         _uiState.update { state ->
             val prevId = state.selectedAssetId
-            val newAll = state.allAssets.map { if (it.id == updatedAsset.id) updatedAsset else it }
-            val newFiltered = newAll.filter { it.matches(state.filterMode) }
+            var oldMeta: CullingMetadata? = null
+            val newAll = ArrayList<PhotoAsset>(state.allAssets.size)
+            for (item in state.allAssets) {
+                if (item.id == updatedAsset.id) {
+                    oldMeta = item.culling
+                    newAll.add(updatedAsset)
+                } else {
+                    newAll.add(item)
+                }
+            }
+            val newFiltered = if (state.filterMode == FilterMode.ALL) {
+                newAll
+            } else {
+                newAll.filter { it.matches(state.filterMode) }
+            }
             val keepIdx = prevId?.let { id -> newFiltered.indexOfFirst { it.id == id } } ?: -1
             val idx = if (newFiltered.isEmpty()) {
                 0
@@ -861,10 +1367,15 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             }
             newFilteredList = newFiltered
             newSelectedIndex = idx
+            val nextCounts = if (oldMeta != null && oldMeta != updatedAsset.culling) {
+                state.filterCounts.updateForAssetChange(oldMeta, updatedAsset.culling)
+            } else {
+                state.filterCounts
+            }
             state.copy(
                 allAssets = newAll,
                 filteredAssets = newFiltered,
-                filterCounts = FilterCounts.from(newAll),
+                filterCounts = nextCounts,
                 currentIndex = idx,
                 canUndo = undoManager.canUndo,
             )
@@ -880,15 +1391,27 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         var nextFiltered: List<PhotoAsset> = emptyList()
         var nextIdx = 0
         _uiState.update { state ->
-            val newAll = state.allAssets.filterNot { it.id in assetIds }
-            val newFiltered = newAll.filter { it.matches(state.filterMode) }
+            var nextCounts = state.filterCounts
+            val newAll = ArrayList<PhotoAsset>(state.allAssets.size)
+            for (item in state.allAssets) {
+                if (item.id in assetIds) {
+                    nextCounts = nextCounts.updateForAssetChange(item.culling, null)
+                } else {
+                    newAll.add(item)
+                }
+            }
+            val newFiltered = if (state.filterMode == FilterMode.ALL) {
+                newAll
+            } else {
+                newAll.filter { it.matches(state.filterMode) }
+            }
             val idx = if (newFiltered.isEmpty()) 0 else state.currentIndex.coerceIn(0, newFiltered.lastIndex)
             nextFiltered = newFiltered
             nextIdx = idx
             state.copy(
                 allAssets = newAll,
                 filteredAssets = newFiltered,
-                filterCounts = FilterCounts.from(newAll),
+                filterCounts = nextCounts,
                 currentIndex = idx,
                 canUndo = undoManager.canUndo,
             )
@@ -937,6 +1460,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         fullscreenHideJob?.cancel()
         topBarHideJob?.cancel()
         snackbarDismissJob?.cancel()
+        targetScanJob?.cancel()
+        xmpHydrationJob?.cancel()
+        ioQueue.dispose()
         cacheManager.dispose()
     }
 

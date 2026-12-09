@@ -12,6 +12,9 @@ import io.github.newtonh725.irismobile.core.scanner.FolderScanner
 import io.github.newtonh725.irismobile.core.xmp.XmpCodec
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 data class OpenedLocation(
@@ -21,6 +24,7 @@ data class OpenedLocation(
     val initialIndex: Int,
     val treeUri: Uri?,
     val posixDir: File?,
+    val needsBackgroundXmpHydration: Boolean = false,
 )
 
 /**
@@ -48,10 +52,12 @@ class AndroidPhotoStorage(
             val posixDir = posix.resolveTreeUri(treeUri)
             if (posixDir != null) {
                 val entries = posix.listDirectoryEntries(posixDir)
+                val xmpCount = entries.count { it.name.endsWith(".xmp", ignoreCase = true) }
+                val deferXmp = xmpCount > 8
                 val assets = FolderScanner.scan(
                     entries = entries,
                     sortOrder = sortOrder,
-                    xmpReader = ::readXmpMetadata,
+                    xmpReader = if (deferXmp) { _ -> CullingMetadata() } else ::readXmpMetadata,
                 )
                 OpenedLocation(
                     folderTitle = posixDir.name.ifBlank { posixDir.absolutePath },
@@ -60,13 +66,15 @@ class AndroidPhotoStorage(
                     initialIndex = 0,
                     treeUri = treeUri,
                     posixDir = posixDir,
+                    needsBackgroundXmpHydration = deferXmp,
                 )
             } else {
                 val entries = saf.listTreeEntries(treeUri)
+                val hasXmp = entries.any { it.name.endsWith(".xmp", ignoreCase = true) }
                 val assets = FolderScanner.scan(
                     entries = entries,
                     sortOrder = sortOrder,
-                    xmpReader = ::readXmpMetadata,
+                    xmpReader = { CullingMetadata() },
                 )
                 OpenedLocation(
                     folderTitle = saf.resolveTreeDisplayName(treeUri),
@@ -75,6 +83,7 @@ class AndroidPhotoStorage(
                     initialIndex = 0,
                     treeUri = treeUri,
                     posixDir = null,
+                    needsBackgroundXmpHydration = hasXmp,
                 )
             }
         }
@@ -126,6 +135,24 @@ class AndroidPhotoStorage(
             )
         }
     }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val xmpHydrationDispatcher = Dispatchers.IO.limitedParallelism(4)
+
+    suspend fun readXmpBatch(assets: List<PhotoAsset>): Map<Long, CullingMetadata> =
+        withContext(xmpHydrationDispatcher) {
+            val withXmp = assets.filter { it.xmpRef != null }
+            if (withXmp.isEmpty()) return@withContext emptyMap()
+            coroutineScope {
+                withXmp.map { asset ->
+                    async {
+                        val ref = asset.xmpRef ?: return@async null
+                        val meta = runCatching { readXmpMetadata(ref) }.getOrDefault(CullingMetadata())
+                        asset.id to meta
+                    }
+                }.awaitAll().filterNotNull().toMap()
+            }
+        }
 
     fun openRandomAccess(ref: FileRef): RandomAccessSource? =
         if (isContentUri(ref.uriOrPath)) {

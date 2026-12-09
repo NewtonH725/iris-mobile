@@ -34,6 +34,7 @@ data class DecodedPhoto(
     val exif: ExifInfo,
     val histogram: RgbHistogram,
     val sourceLabel: String,
+    val isExtendedMetadataReady: Boolean = true,
 )
 
 /**
@@ -47,31 +48,54 @@ class AndroidImageDecoder(
     private val context: Context,
     private val storage: AndroidPhotoStorage,
 ) {
-    fun decodeFull(asset: PhotoAsset): DecodedPhoto? = try {
+    fun decodeFull(
+        asset: PhotoAsset,
+        includeHistogramAndRawExif: Boolean = false,
+        isCancelled: () -> Boolean = { false },
+    ): DecodedPhoto? {
+        return try {
+        if (isCancelled()) return null
         var previewResult = PreviewExtractor.extract(asset) { ref ->
             storage.openRandomAccess(ref)
         }
+        if (isCancelled()) return null
 
         var rawResult = decodeFullFromPreview(asset, previewResult)
         if (rawResult == null && previewResult is PreviewResult.DirectStandardImage && asset.rawRef != null) {
+            if (isCancelled()) return null
             val rawOnlyAsset = asset.copy(kind = AssetKind.RAW_ONLY, jpgRef = null)
             previewResult = PreviewExtractor.extract(rawOnlyAsset) { ref ->
                 storage.openRandomAccess(ref)
             }
+            if (isCancelled()) return null
             rawResult = decodeFullFromPreview(rawOnlyAsset, previewResult)
         }
 
+        if (isCancelled()) return null
         val (decodedBmp, sourceLabel, exifBytes, directRef) = rawResult ?: return null
         val exif = extractCombinedExif(
             asset = asset,
             embeddedOrHeaderBytes = exifBytes,
             directRef = directRef,
+            allowSlowRawFallback = includeHistogramAndRawExif,
         )
+        if (isCancelled()) {
+            decodedBmp.recycle()
+            return null
+        }
         val orientedBmp = applyExifOrientation(decodedBmp, exif.orientation)
         val finalBmp = normalizeAndClampBitmap(orientedBmp, MAX_FULL_DECODE_EDGE) ?: return null
-        val histogram = runCatching {
-            computeSampledHistogram(finalBmp)
-        }.getOrElse {
+        if (isCancelled()) {
+            finalBmp.recycle()
+            return null
+        }
+        val histogram = if (includeHistogramAndRawExif) {
+            runCatching {
+                computeSampledHistogram(finalBmp)
+            }.getOrElse {
+                HistogramEngine.computeFromArgb(IntArray(0))
+            }
+        } else {
             HistogramEngine.computeFromArgb(IntArray(0))
         }
 
@@ -83,12 +107,51 @@ class AndroidImageDecoder(
             exif = exif,
             histogram = histogram,
             sourceLabel = sourceLabel,
+            isExtendedMetadataReady = includeHistogramAndRawExif,
         )
     } catch (_: OutOfMemoryError) {
         System.gc()
         null
     } catch (_: Throwable) {
         null
+    }
+    }
+
+    fun populateHistogramAndExtendedExif(
+        asset: PhotoAsset,
+        decoded: DecodedPhoto,
+    ): DecodedPhoto {
+        if (decoded.isExtendedMetadataReady || decoded.bitmap.isRecycled) return decoded
+        val histogram = runCatching {
+            computeSampledHistogram(decoded.bitmap)
+        }.getOrElse { decoded.histogram }
+
+        var extendedExif = decoded.exif
+        val rawRef = asset.rawRef
+        if (rawRef != null && (extendedExif.lensModel == null || extendedExif.cameraModel == null)) {
+            val rawExif = readExifInterfaceFromRef(rawRef)
+            if (rawExif != null) {
+                val camera = extendedExif.cameraModel
+                    ?: ExifSanitizer.sanitizeString(rawExif.getAttribute(ExifInterface.TAG_MODEL))
+                val lens = extendedExif.lensModel
+                    ?: ExifSanitizer.sanitizeString(rawExif.getAttribute(ExifInterface.TAG_LENS_MODEL))
+                val dateTaken = extendedExif.dateTaken
+                    ?: ExifSanitizer.sanitizeString(
+                        rawExif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                            ?: rawExif.getAttribute(ExifInterface.TAG_DATETIME),
+                    )
+                extendedExif = extendedExif.copy(
+                    cameraModel = camera,
+                    lensModel = lens,
+                    dateTaken = dateTaken,
+                )
+            }
+        }
+        return decoded.copy(
+            exif = extendedExif,
+            histogram = histogram,
+            isExtendedMetadataReady = true,
+        )
     }
 
     fun decodeThumbnail(asset: PhotoAsset, maxEdge: Int): Bitmap? = try {
@@ -355,12 +418,13 @@ class AndroidImageDecoder(
         asset: PhotoAsset,
         embeddedOrHeaderBytes: ByteArray?,
         directRef: FileRef?,
+        allowSlowRawFallback: Boolean = true,
     ): ExifInfo {
         val primaryExif = embeddedOrHeaderBytes?.let { readExifInterfaceFromBytes(it) }
             ?: directRef?.let { readExifInterfaceFromRef(it) }
             ?: asset.jpgRef?.let { readExifInterfaceFromRef(it) }
 
-        val needsRawExif = primaryExif == null || hasMissingCoreExifTags(primaryExif)
+        val needsRawExif = allowSlowRawFallback && (primaryExif == null || hasMissingCoreExifTags(primaryExif))
         val rawExif = if (needsRawExif) {
             asset.rawRef?.let { readExifInterfaceFromRef(it) }
         } else {
@@ -532,6 +596,7 @@ class AndroidImageDecoder(
 
     internal companion object {
         internal const val MAX_FULL_DECODE_EDGE: Int = 4096
+        internal const val SHARED_THUMB_DECODE_EDGE: Int = 320
         internal const val MAX_CANVAS_BITMAP_BYTES: Long = 80L * 1024L * 1024L
         private const val ICC_HEADER_READ_BYTES: Int = 512 * 1024
 

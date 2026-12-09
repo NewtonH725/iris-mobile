@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
+import io.github.newtonh725.irismobile.core.culling.TargetSyncState
 import io.github.newtonh725.irismobile.core.model.ExifInfo
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.PickFlag
@@ -30,15 +32,17 @@ import io.github.newtonh725.irismobile.ui.theme.IrisColors
 
 /**
  * Floating translucent bottom-center culling + EXIF summary pill:
- * shows `PICK`/`SCARTATA` badge, 5 tappable rating stars, and synthetic EXIF line.
+ * shows `PICK`/`SCARTATA`/`TARGET` badge, 5 tappable rating stars, and synthetic EXIF line.
  */
 @Composable
 fun ExifCullingPill(
     asset: PhotoAsset,
+    targetStatus: TargetAssetStatus,
     exif: ExifInfo?,
     compact: Boolean,
     onRatingTap: (Int) -> Unit,
     onTogglePick: (PickFlag) -> Unit,
+    onTargetChipClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val pick = asset.culling.pick
@@ -56,8 +60,14 @@ fun ExifCullingPill(
     ) {
         when (pick) {
             PickFlag.PICKED -> {
+                val label = when {
+                    targetStatus.isBackedUp -> "PICK ✓"
+                    targetStatus.isPending -> "PICK ⋯"
+                    targetStatus.state == TargetSyncState.ERROR -> "PICK !"
+                    else -> "PICK"
+                }
                 PickStatusChip(
-                    label = "PICK",
+                    label = label,
                     bg = IrisColors.PickedGreen,
                     fg = IrisColors.PickedText,
                     onClick = { onTogglePick(PickFlag.PICKED) },
@@ -71,7 +81,16 @@ fun ExifCullingPill(
                     onClick = { onTogglePick(PickFlag.REJECTED) },
                 )
             }
-            PickFlag.NONE -> Unit
+            PickFlag.NONE -> {
+                if (targetStatus.isBackedUp) {
+                    PickStatusChip(
+                        label = "TARGET ✓",
+                        bg = IrisColors.PickedGreen,
+                        fg = IrisColors.PickedText,
+                        onClick = onTargetChipClick,
+                    )
+                }
+            }
         }
 
         Row(

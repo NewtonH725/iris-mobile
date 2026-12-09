@@ -211,7 +211,6 @@ fun IrisCanvas(
     onNextPhoto: () -> Unit,
     onPreviousPhoto: () -> Unit,
     onSingleTapInFit: () -> Unit,
-    onZoomStateChanged: (scale: Float, fitScale: Float, isFitMode: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
@@ -222,7 +221,6 @@ fun IrisCanvas(
     val latestNext by rememberUpdatedState(onNextPhoto)
     val latestPrev by rememberUpdatedState(onPreviousPhoto)
     val latestSingleTap by rememberUpdatedState(onSingleTapInFit)
-    val latestZoomChanged by rememberUpdatedState(onZoomStateChanged)
 
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var swipeVisualOffsetX by remember { mutableFloatStateOf(0f) }
@@ -238,10 +236,6 @@ fun IrisCanvas(
             )
             swipeVisualOffsetX = 0f
         }
-    }
-
-    LaunchedEffect(controller.scale, controller.fitScale, controller.isFitMode) {
-        latestZoomChanged(controller.scale, controller.fitScale, controller.isFitMode)
     }
 
     Box(

@@ -56,6 +56,8 @@ class MainActivity : ComponentActivity() {
             ) { uri ->
                 if (uri != null) {
                     viewModel.setSelectedTargetFolder(uri)
+                } else {
+                    viewModel.onTargetFolderPickCancelled()
                 }
             }
 
@@ -77,6 +79,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(Unit) {
+                viewModel.requestTargetFolderPickerEvents.collect {
+                    selectedFolderPicker.launch(null)
+                }
+            }
+
             IrisTheme {
                 IrisMainScreen(
                     state = state,
@@ -87,6 +95,7 @@ class MainActivity : ComponentActivity() {
                     onReopenLastFolder = viewModel::reopenLastFolder,
                     onOpenSinglePhoto = { filePicker.launch(arrayOf("image/*", "*/*")) },
                     onSelectTargetFolder = { selectedFolderPicker.launch(null) },
+                    onUseLocalSelectedFolder = viewModel::useLocalSelectedFolder,
                     onResetSelectedFolder = viewModel::resetSelectedTargetFolder,
                     onRequestAllFilesAccess = { openAllFilesAccessSettings() },
                     onSelectIndex = viewModel::selectIndex,
@@ -108,12 +117,19 @@ class MainActivity : ComponentActivity() {
                     onSetAutoHideTopBarFullscreen = viewModel::setAutoHideTopBarFullscreen,
                     onSetShowThumbCullingRail = viewModel::setShowThumbCullingRail,
                     onSetCheckUpdatesOnStartup = viewModel::setCheckUpdatesOnStartup,
+                    onToggleCopyIncludeJpg = viewModel::toggleCopyIncludeJpg,
+                    onToggleAutoAdvance = viewModel::toggleAutoAdvanceOnPick,
+                    onToggleQuickCullMode = viewModel::toggleQuickCullMode,
                     onRatingTap = viewModel::setRating,
                     onTogglePickFlag = viewModel::togglePickFlag,
                     onClearPickFlag = viewModel::clearPickFlag,
                     onTrashCurrent = viewModel::trashCurrentAsset,
                     onRequestEmptyTrash = viewModel::openEmptyTrashDialog,
                     onConfirmEmptyTrash = viewModel::confirmEmptyTrash,
+                    onTargetActionForCurrent = viewModel::onTargetActionForCurrent,
+                    onRequestRemoveTargetCopy = viewModel::requestRemoveTargetCopy,
+                    onConfirmRemoveTargetCopy = viewModel::confirmRemoveTargetCopy,
+                    onRetryFailedTargetCopies = viewModel::retryFailedTargetCopies,
                     onCopyCurrentToSelected = viewModel::copyCurrentToSelected,
                     onMoveCurrentToSelected = viewModel::moveCurrentToSelected,
                     onBatchCopyPicked = viewModel::batchCopyPicked,
@@ -123,7 +139,6 @@ class MainActivity : ComponentActivity() {
                     onUndo = viewModel::undo,
                     onSortOrderChange = viewModel::setSortOrder,
                     onFilterModeChange = viewModel::setFilterMode,
-                    onZoomStateChanged = viewModel::updateZoomState,
                     onOpenDialog = viewModel::openDialog,
                     onDismissDialog = viewModel::dismissDialog,
                     onDismissSnackbar = viewModel::dismissSnackbar,

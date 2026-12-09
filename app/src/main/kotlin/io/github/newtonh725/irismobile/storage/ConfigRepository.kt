@@ -20,17 +20,21 @@ data class IrisConfig(
     val autoHideTopBarFullscreen: Boolean = false,
     val showThumbCullingRail: Boolean = true,
     val lastOpenedFolderUri: String? = null,
+    val copyIncludeJpg: Boolean = true,
+    val autoAdvanceOnPick: Boolean = false,
+    val quickCullMode: Boolean = false,
 ) {
     companion object {
         const val MIN_GRID_THUMB_DP = 140
         const val MAX_GRID_THUMB_DP = 320
         const val DEFAULT_GRID_THUMB_DP = 210
+        const val LOCAL_SELEZIONATE_SENTINEL = "__LOCAL_SELEZIONATE__"
     }
 }
 
 /**
  * Single DataStore<Preferences> repository persisting all desktop-equivalent Iris settings
- * plus mobile touch-rail and last-opened folder state.
+ * plus mobile touch-rail, target sync options, quick cull, and last-opened folder state.
  */
 class ConfigRepository(private val context: Context) {
     val configFlow: Flow<IrisConfig> = context.irisConfigDataStore.data.map { prefs ->
@@ -44,6 +48,9 @@ class ConfigRepository(private val context: Context) {
             autoHideTopBarFullscreen = prefs[KEY_AUTO_HIDE_FULLSCREEN_TOPBAR] ?: false,
             showThumbCullingRail = prefs[KEY_SHOW_THUMB_CULLING_RAIL] ?: true,
             lastOpenedFolderUri = prefs[KEY_LAST_TREE_URI]?.takeIf { it.isNotBlank() },
+            copyIncludeJpg = prefs[KEY_COPY_INCLUDE_JPG] ?: true,
+            autoAdvanceOnPick = prefs[KEY_AUTO_ADVANCE_ON_PICK] ?: false,
+            quickCullMode = prefs[KEY_QUICK_CULL_MODE] ?: false,
         )
     }
 
@@ -86,6 +93,18 @@ class ConfigRepository(private val context: Context) {
         }
     }
 
+    suspend fun setCopyIncludeJpg(include: Boolean) {
+        context.irisConfigDataStore.edit { it[KEY_COPY_INCLUDE_JPG] = include }
+    }
+
+    suspend fun setAutoAdvanceOnPick(enabled: Boolean) {
+        context.irisConfigDataStore.edit { it[KEY_AUTO_ADVANCE_ON_PICK] = enabled }
+    }
+
+    suspend fun setQuickCullMode(enabled: Boolean) {
+        context.irisConfigDataStore.edit { it[KEY_QUICK_CULL_MODE] = enabled }
+    }
+
     private companion object {
         private val KEY_EXIF_PANEL_OPEN = booleanPreferencesKey("exif_panel_open")
         private val KEY_FILMSTRIP_OPEN = booleanPreferencesKey("filmstrip_open")
@@ -95,5 +114,8 @@ class ConfigRepository(private val context: Context) {
         private val KEY_AUTO_HIDE_FULLSCREEN_TOPBAR = booleanPreferencesKey("auto_hide_fullscreen_topbar")
         private val KEY_SHOW_THUMB_CULLING_RAIL = booleanPreferencesKey("show_thumb_culling_rail")
         private val KEY_LAST_TREE_URI = stringPreferencesKey("last_tree_uri")
+        private val KEY_COPY_INCLUDE_JPG = booleanPreferencesKey("copy_include_jpg")
+        private val KEY_AUTO_ADVANCE_ON_PICK = booleanPreferencesKey("auto_advance_on_pick")
+        private val KEY_QUICK_CULL_MODE = booleanPreferencesKey("quick_cull_mode")
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,18 +46,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
+import io.github.newtonh725.irismobile.core.culling.TargetSyncState
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.PickFlag
+import io.github.newtonh725.irismobile.decoder.AndroidImageDecoder
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
 import io.github.newtonh725.irismobile.ui.theme.badgeColors
 import io.github.newtonh725.irismobile.ui.theme.badgeLabel
 
-private const val FILMSTRIP_THUMB_EDGE = 220
+private const val FILMSTRIP_THUMB_EDGE = AndroidImageDecoder.SHARED_THUMB_DECODE_EDGE
 
 @Composable
 fun IrisFilmstrip(
     visible: Boolean,
     assets: List<PhotoAsset>,
+    targetSyncByAssetId: Map<Long, TargetAssetStatus>,
     currentIndex: Int,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
@@ -91,8 +97,10 @@ fun IrisFilmstrip(
                 items = assets,
                 key = { _, item -> item.id },
             ) { index, asset ->
+                val targetStatus = targetSyncByAssetId[asset.id] ?: TargetAssetStatus()
                 FilmstripCard(
                     asset = asset,
+                    targetStatus = targetStatus,
                     active = (index == currentIndex),
                     getCachedThumbnail = getCachedThumbnail,
                     loadThumbnail = loadThumbnail,
@@ -106,6 +114,7 @@ fun IrisFilmstrip(
 @Composable
 private fun FilmstripCard(
     asset: PhotoAsset,
+    targetStatus: TargetAssetStatus,
     active: Boolean,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
@@ -124,8 +133,8 @@ private fun FilmstripCard(
     val isRejected = asset.culling.pick == PickFlag.REJECTED
     val borderColor = when {
         active -> IrisColors.AccentYellow
-        asset.culling.pick == PickFlag.PICKED -> IrisColors.PickedGreen
         asset.culling.pick == PickFlag.REJECTED -> IrisColors.RejectedRed
+        asset.culling.pick == PickFlag.PICKED || targetStatus.isBackedUp -> IrisColors.PickedGreen
         else -> IrisColors.BorderSubtle
     }
 
@@ -158,22 +167,43 @@ private fun FilmstripCard(
             )
         }
 
-        if (asset.culling.pick != PickFlag.NONE) {
-            val symbol = if (asset.culling.pick == PickFlag.PICKED) "●" else "✕"
-            val fg = if (asset.culling.pick == PickFlag.PICKED) {
-                IrisColors.PickedGreen
-            } else {
-                IrisColors.RejectedRed
-            }
-            Box(
+        if (asset.culling.pick != PickFlag.NONE || targetStatus.state != TargetSyncState.NOT_COPIED) {
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(4.dp)
                     .clip(CircleShape)
                     .background(Color(0xB8121212))
                     .padding(horizontal = 5.dp, vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(text = symbol, color = fg, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                if (asset.culling.pick != PickFlag.NONE) {
+                    val symbol = if (asset.culling.pick == PickFlag.PICKED) "●" else "✕"
+                    val fg = if (asset.culling.pick == PickFlag.PICKED) {
+                        IrisColors.PickedGreen
+                    } else {
+                        IrisColors.RejectedRed
+                    }
+                    Text(text = symbol, color = fg, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+                when (targetStatus.state) {
+                    TargetSyncState.COPIED -> {
+                        Text(text = "✓", color = IrisColors.PickedGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    TargetSyncState.QUEUED,
+                    TargetSyncState.COPYING -> {
+                        CircularProgressIndicator(
+                            color = IrisColors.AccentYellow,
+                            strokeWidth = 1.2.dp,
+                            modifier = Modifier.size(8.dp),
+                        )
+                    }
+                    TargetSyncState.ERROR -> {
+                        Text(text = "!", color = IrisColors.RejectedRed, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    TargetSyncState.NOT_COPIED -> Unit
+                }
             }
         }
 

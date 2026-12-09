@@ -93,6 +93,7 @@ import io.github.newtonh725.irismobile.ui.input.IrisShortcutActions
 import io.github.newtonh725.irismobile.ui.input.handleIrisKeyEvent
 import io.github.newtonh725.irismobile.ui.state.ActiveDialog
 import io.github.newtonh725.irismobile.ui.state.IrisUiState
+import io.github.newtonh725.irismobile.ui.state.SnackbarAction
 import io.github.newtonh725.irismobile.ui.state.ViewMode
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
 import io.github.newtonh725.irismobile.ui.theme.badgeColors
@@ -109,6 +110,7 @@ fun IrisMainScreen(
     onReopenLastFolder: () -> Unit,
     onOpenSinglePhoto: () -> Unit,
     onSelectTargetFolder: () -> Unit,
+    onUseLocalSelectedFolder: () -> Unit,
     onResetSelectedFolder: () -> Unit,
     onRequestAllFilesAccess: () -> Unit,
     onSelectIndex: (Int) -> Unit,
@@ -130,12 +132,19 @@ fun IrisMainScreen(
     onSetAutoHideTopBarFullscreen: (Boolean) -> Unit,
     onSetShowThumbCullingRail: (Boolean) -> Unit,
     onSetCheckUpdatesOnStartup: (Boolean) -> Unit,
+    onToggleCopyIncludeJpg: () -> Unit,
+    onToggleAutoAdvance: () -> Unit,
+    onToggleQuickCullMode: () -> Unit,
     onRatingTap: (Int) -> Unit,
     onTogglePickFlag: (PickFlag) -> Unit,
     onClearPickFlag: () -> Unit,
     onTrashCurrent: () -> Unit,
     onRequestEmptyTrash: () -> Unit,
     onConfirmEmptyTrash: () -> Unit,
+    onTargetActionForCurrent: () -> Unit,
+    onRequestRemoveTargetCopy: (Long) -> Unit,
+    onConfirmRemoveTargetCopy: () -> Unit,
+    onRetryFailedTargetCopies: () -> Unit,
     onCopyCurrentToSelected: () -> Unit,
     onMoveCurrentToSelected: () -> Unit,
     onBatchCopyPicked: () -> Unit,
@@ -145,7 +154,6 @@ fun IrisMainScreen(
     onUndo: () -> Unit,
     onSortOrderChange: (SortOrder) -> Unit,
     onFilterModeChange: (FilterMode) -> Unit,
-    onZoomStateChanged: (Float, Float, Boolean) -> Unit,
     onOpenDialog: (ActiveDialog) -> Unit,
     onDismissDialog: () -> Unit,
     onDismissSnackbar: () -> Unit,
@@ -190,6 +198,15 @@ fun IrisMainScreen(
             override fun clearPickFlag() = onClearPickFlag()
             override fun setRating(rating: Int) = onRatingTap(rating)
             override fun trashCurrentAsset() = onTrashCurrent()
+            override fun requestRemoveCurrentFromTarget() {
+                state.currentAsset?.let { asset ->
+                    if (state.targetStatusFor(asset.id).isBackedUp) {
+                        onRequestRemoveTargetCopy(asset.id)
+                    }
+                }
+            }
+            override fun toggleQuickCullMode() = onToggleQuickCullMode()
+            override fun toggleAutoAdvance() = onToggleAutoAdvance()
             override fun copyCurrentToSelected() = onCopyCurrentToSelected()
             override fun moveCurrentToSelected() = onMoveCurrentToSelected()
             override fun undo() = onUndo()
@@ -240,6 +257,7 @@ fun IrisMainScreen(
                             ViewMode.GRID -> {
                                 IrisGridView(
                                     assets = state.filteredAssets,
+                                    targetSyncByAssetId = state.targetSyncByAssetId,
                                     selectedIndex = state.currentIndex,
                                     thumbSizeDp = state.gridThumbSizeDp,
                                     contentTopPaddingDp = if (showTopBar) 80 else 16,
@@ -247,6 +265,7 @@ fun IrisMainScreen(
                                     loadThumbnail = loadThumbnail,
                                     onSelectIndex = onSelectIndex,
                                     onOpenSingle = onOpenSingleFromGrid,
+                                    onRequestRemoveFromTarget = onRequestRemoveTargetCopy,
                                 )
                             }
 
@@ -277,7 +296,6 @@ fun IrisMainScreen(
                                                 onNextPhoto = onNextPhoto,
                                                 onPreviousPhoto = onPreviousPhoto,
                                                 onSingleTapInFit = onSingleCanvasTapInFit,
-                                                onZoomStateChanged = onZoomStateChanged,
                                             )
                                         }
                                     }
@@ -310,14 +328,15 @@ fun IrisMainScreen(
                                             .padding(end = 12.dp),
                                     ) {
                                         ThumbCullingRightRail(
-                                            onCopyToSelected = onCopyCurrentToSelected,
+                                            targetStatus = state.currentTargetStatus,
+                                            onTargetAction = onTargetActionForCurrent,
                                             onShareRaw = onShareRaw,
                                         )
                                     }
 
-                                    // Bottom overlays (ExifCullingPill + IrisZoomBar)
+                                    // Bottom overlays (ExifCullingPill + IrisZoomBar) — hidden in Quick Cull mode
                                     androidx.compose.animation.AnimatedVisibility(
-                                        visible = showBottomOverlays && currentAsset != null,
+                                        visible = !state.quickCullMode && showBottomOverlays && currentAsset != null,
                                         enter = fadeIn(),
                                         exit = fadeOut(),
                                         modifier = Modifier
@@ -328,6 +347,7 @@ fun IrisMainScreen(
                                     ) {
                                         val assetNonNull = currentAsset
                                         if (assetNonNull != null) {
+                                            val currentTargetStatus = state.targetStatusFor(assetNonNull.id)
                                             if (isCompactWidth) {
                                                 Column(
                                                     modifier = Modifier.fillMaxWidth(),
@@ -337,17 +357,19 @@ fun IrisMainScreen(
                                                     if (state.showCullingPill) {
                                                         ExifCullingPill(
                                                             asset = assetNonNull,
+                                                            targetStatus = currentTargetStatus,
                                                             exif = decoded?.exif,
                                                             compact = true,
                                                             onRatingTap = onRatingTap,
                                                             onTogglePick = onTogglePickFlag,
+                                                            onTargetChipClick = { onRequestRemoveTargetCopy(assetNonNull.id) },
                                                         )
                                                     }
                                                     IrisZoomBar(
-                                                        currentZoom = state.zoomScale,
+                                                        currentZoom = canvasController.scale,
                                                         minZoom = canvasController.minZoom,
                                                         maxZoom = canvasController.maxZoom,
-                                                        isFitMode = state.isFitMode,
+                                                        isFitMode = canvasController.isFitMode,
                                                         showSlider = false,
                                                         onZoomChange = { canvasController.setZoomDirect(it) },
                                                         onStepZoom = { canvasController.stepZoom(it) },
@@ -359,18 +381,20 @@ fun IrisMainScreen(
                                                     if (state.showCullingPill) {
                                                         ExifCullingPill(
                                                             asset = assetNonNull,
+                                                            targetStatus = currentTargetStatus,
                                                             exif = decoded?.exif,
                                                             compact = false,
                                                             onRatingTap = onRatingTap,
                                                             onTogglePick = onTogglePickFlag,
+                                                            onTargetChipClick = { onRequestRemoveTargetCopy(assetNonNull.id) },
                                                             modifier = Modifier.align(Alignment.Center),
                                                         )
                                                     }
                                                     IrisZoomBar(
-                                                        currentZoom = state.zoomScale,
+                                                        currentZoom = canvasController.scale,
                                                         minZoom = canvasController.minZoom,
                                                         maxZoom = canvasController.maxZoom,
-                                                        isFitMode = state.isFitMode,
+                                                        isFitMode = canvasController.isFitMode,
                                                         showSlider = paneMaxWidth >= 840.dp,
                                                         onZoomChange = { canvasController.setZoomDirect(it) },
                                                         onStepZoom = { canvasController.stepZoom(it) },
@@ -398,8 +422,9 @@ fun IrisMainScreen(
 
                     // Horizontal Filmstrip (animated 180ms slide at bottom of Single View)
                     IrisFilmstrip(
-                        visible = state.viewMode == ViewMode.SINGLE && state.filmstripOpen && showBottomOverlays,
+                        visible = !state.quickCullMode && state.viewMode == ViewMode.SINGLE && state.filmstripOpen && showBottomOverlays,
                         assets = state.filteredAssets,
+                        targetSyncByAssetId = state.targetSyncByAssetId,
                         currentIndex = state.currentIndex,
                         getCachedThumbnail = getCachedThumbnail,
                         loadThumbnail = loadThumbnail,
@@ -408,7 +433,7 @@ fun IrisMainScreen(
                 }
 
                 // Tablet right-side fixed 320.dp EXIF/Histogram pane (never covered by TopAppBar)
-                if (isExpandedTablet) {
+                if (isExpandedTablet && !state.quickCullMode) {
                     AnimatedVisibility(
                         visible = state.showExifPanel,
                         enter = expandHorizontally() + fadeIn(),
@@ -426,7 +451,7 @@ fun IrisMainScreen(
             }
 
             // Phone / narrow window ModalBottomSheet EXIF inspector
-            if (!isExpandedTablet && state.showExifPanel) {
+            if (!isExpandedTablet && !state.quickCullMode && state.showExifPanel) {
                 ExifBottomSheet(
                     asset = state.currentAsset,
                     decodedPhoto = state.currentPhoto,
@@ -443,10 +468,12 @@ fun IrisMainScreen(
             ) {
                 IrisTopAppBarOverlay(
                     state = state,
+                    canvasController = canvasController,
                     isExpandedTablet = isExpandedTablet,
                     onOpenFolder = onOpenFolder,
                     onOpenSinglePhoto = onOpenSinglePhoto,
                     onSelectTargetFolder = onSelectTargetFolder,
+                    onUseLocalSelectedFolder = onUseLocalSelectedFolder,
                     onResetSelectedFolder = onResetSelectedFolder,
                     onToggleFitOneToOne = { canvasController.toggleFitAndOneToOne() },
                     onSetGridThumbSize = onSetGridThumbSize,
@@ -455,6 +482,13 @@ fun IrisMainScreen(
                     onFilterModeChange = onFilterModeChange,
                     onCopyCurrentToSelected = onCopyCurrentToSelected,
                     onMoveCurrentToSelected = onMoveCurrentToSelected,
+                    onRequestRemoveCurrentFromTarget = {
+                        state.currentAsset?.let { onRequestRemoveTargetCopy(it.id) }
+                    },
+                    onRetryFailedTargetCopies = onRetryFailedTargetCopies,
+                    onToggleCopyIncludeJpg = onToggleCopyIncludeJpg,
+                    onToggleAutoAdvance = onToggleAutoAdvance,
+                    onToggleQuickCullMode = onToggleQuickCullMode,
                     onBatchCopyPicked = onBatchCopyPicked,
                     onBatchMovePicked = onBatchMovePicked,
                     onBatchCopyRating3Plus = onBatchCopyRating3Plus,
@@ -476,8 +510,11 @@ fun IrisMainScreen(
         IrisDialogs(
             activeDialog = state.activeDialog,
             trashStats = state.trashStats,
+            pendingRemovalAsset = state.pendingRemovalAsset,
+            pendingRemovalRefs = state.pendingRemovalRefs,
             onDismiss = onDismissDialog,
             onConfirmEmptyTrash = onConfirmEmptyTrash,
+            onConfirmRemoveTargetCopy = onConfirmRemoveTargetCopy,
         )
 
         state.availableUpdate?.let { release ->
@@ -506,22 +543,35 @@ fun IrisMainScreen(
             Snackbar(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp, vertical = if (state.filmstripOpen && state.viewMode == ViewMode.SINGLE) 114.dp else 20.dp),
+                    .padding(horizontal = 16.dp, vertical = if (!state.quickCullMode && state.filmstripOpen && state.viewMode == ViewMode.SINGLE) 114.dp else 20.dp),
                 containerColor = IrisColors.SurfaceCard,
                 contentColor = IrisColors.TextPrimary,
                 action = {
-                    if (notice.showUndoAction) {
-                        TextButton(
-                            onClick = {
-                                onDismissSnackbar()
-                                onUndo()
-                            },
-                        ) {
-                            Text("Annulla", color = IrisColors.AccentYellow, fontWeight = FontWeight.SemiBold)
+                    when (notice.action) {
+                        SnackbarAction.UNDO -> {
+                            TextButton(
+                                onClick = {
+                                    onDismissSnackbar()
+                                    onUndo()
+                                },
+                            ) {
+                                Text("Annulla", color = IrisColors.AccentYellow, fontWeight = FontWeight.SemiBold)
+                            }
                         }
-                    } else {
-                        TextButton(onClick = onDismissSnackbar) {
-                            Text("OK", color = IrisColors.AccentYellow)
+                        SnackbarAction.RETRY_TARGET_COPIES -> {
+                            TextButton(
+                                onClick = {
+                                    onDismissSnackbar()
+                                    onRetryFailedTargetCopies()
+                                },
+                            ) {
+                                Text("Riprova", color = IrisColors.AccentYellow, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        SnackbarAction.NONE -> {
+                            TextButton(onClick = onDismissSnackbar) {
+                                Text("OK", color = IrisColors.AccentYellow)
+                            }
                         }
                     }
                 },
@@ -680,10 +730,12 @@ private fun IrisEmptyState(
 @Composable
 private fun IrisTopAppBarOverlay(
     state: IrisUiState,
+    canvasController: IrisCanvasController,
     isExpandedTablet: Boolean,
     onOpenFolder: () -> Unit,
     onOpenSinglePhoto: () -> Unit,
     onSelectTargetFolder: () -> Unit,
+    onUseLocalSelectedFolder: () -> Unit,
     onResetSelectedFolder: () -> Unit,
     onToggleFitOneToOne: () -> Unit,
     onSetGridThumbSize: (Int) -> Unit,
@@ -692,6 +744,11 @@ private fun IrisTopAppBarOverlay(
     onFilterModeChange: (FilterMode) -> Unit,
     onCopyCurrentToSelected: () -> Unit,
     onMoveCurrentToSelected: () -> Unit,
+    onRequestRemoveCurrentFromTarget: () -> Unit,
+    onRetryFailedTargetCopies: () -> Unit,
+    onToggleCopyIncludeJpg: () -> Unit,
+    onToggleAutoAdvance: () -> Unit,
+    onToggleQuickCullMode: () -> Unit,
     onBatchCopyPicked: () -> Unit,
     onBatchMovePicked: () -> Unit,
     onBatchCopyRating3Plus: () -> Unit,
@@ -726,7 +783,7 @@ private fun IrisTopAppBarOverlay(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Left cluster: Apri, filename, counter, badge, zoom pill
+        // Left cluster: Apri, filename, counter, badge, zoom pill, queue & quick chips
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
@@ -746,6 +803,30 @@ private fun IrisTopAppBarOverlay(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+
+            if (state.quickCullMode) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(IrisColors.PillBg)
+                        .border(
+                            1.dp,
+                            if (state.selectedTargetUri != null) IrisColors.PickedGreen else IrisColors.AccentYellow,
+                            CircleShape,
+                        )
+                        .clickable(onClick = onSelectTargetFolder)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = if (state.selectedTargetUri == null) "Target…" else "Target: ${state.selectedTargetDisplay}",
+                        color = if (state.selectedTargetUri != null) IrisColors.PickedGreen else IrisColors.AccentYellow,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             if (asset != null) {
@@ -782,32 +863,82 @@ private fun IrisTopAppBarOverlay(
                     )
                 }
 
-                if (state.viewMode == ViewMode.SINGLE) {
-                    val zoomLabel = if (state.isFitMode) "Fit" else "${(state.zoomScale * 100f).roundToInt()}%"
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (state.isFitMode) IrisColors.PillBg else IrisColors.AccentYellow)
-                            .border(1.dp, IrisColors.BorderSubtle, CircleShape)
-                            .clickable(onClick = onToggleFitOneToOne)
-                            .padding(horizontal = 9.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            text = zoomLabel,
-                            color = if (state.isFitMode) IrisColors.TextPrimary else IrisColors.OnAccent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                if (state.viewMode == ViewMode.SINGLE && !state.quickCullMode) {
+                    TopBarZoomPill(
+                        controller = canvasController,
+                        onToggleFitOneToOne = onToggleFitOneToOne,
+                    )
+                }
+            }
+
+            if (state.targetQueuePendingCount > 0) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(IrisColors.PillBg)
+                        .border(1.dp, IrisColors.AccentYellow.copy(alpha = 0.6f), CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    CircularProgressIndicator(
+                        color = IrisColors.AccentYellow,
+                        strokeWidth = 1.5.dp,
+                        modifier = Modifier.size(10.dp),
+                    )
+                    Text(
+                        text = "Coda: ${state.targetQueuePendingCount}",
+                        color = IrisColors.AccentYellow,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
 
-        // Right cluster: Grid slider (in Grid), Grid/Single, Filmstrip, Filter, Selected, EXIF, Fullscreen, Overflow
+        // Right cluster: Auto, Quick, Grid slider (in Grid), Grid/Single, Filmstrip, Filter, Selected, EXIF, Fullscreen, Overflow
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (state.autoAdvanceOnPick) IrisColors.AccentYellow else IrisColors.PillBg)
+                    .border(
+                        1.dp,
+                        if (state.autoAdvanceOnPick) IrisColors.AccentYellow else IrisColors.BorderSubtle,
+                        CircleShape,
+                    )
+                    .clickable(onClick = onToggleAutoAdvance)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = "Auto",
+                    color = if (state.autoAdvanceOnPick) IrisColors.OnAccent else IrisColors.TextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            if (state.quickCullMode) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .clip(CircleShape)
+                        .background(IrisColors.AccentYellow)
+                        .clickable(onClick = onToggleQuickCullMode)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "Quick",
+                        color = IrisColors.OnAccent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
             if (state.viewMode == ViewMode.GRID && isExpandedTablet) {
                 Slider(
                     value = state.gridThumbSizeDp.toFloat(),
@@ -832,7 +963,7 @@ private fun IrisTopAppBarOverlay(
                 )
             }
 
-            if (state.viewMode == ViewMode.SINGLE) {
+            if (state.viewMode == ViewMode.SINGLE && !state.quickCullMode) {
                 IconButton(onClick = onToggleFilmstrip) {
                     Icon(
                         imageVector = Icons.Rounded.ViewCarousel,
@@ -852,21 +983,32 @@ private fun IrisTopAppBarOverlay(
                 selectedTargetDisplay = state.selectedTargetDisplay,
                 hasCustomTarget = state.selectedTargetUri != null,
                 hasCurrentAsset = asset != null,
+                isCurrentBackedUp = state.currentTargetStatus.isBackedUp,
+                copyIncludeJpg = state.copyIncludeJpg,
+                autoAdvanceOnPick = state.autoAdvanceOnPick,
+                failedTargetCount = state.failedTargetCount,
                 onCopyCurrent = onCopyCurrentToSelected,
                 onMoveCurrent = onMoveCurrentToSelected,
+                onRequestRemoveCurrentFromTarget = onRequestRemoveCurrentFromTarget,
+                onRetryFailedTargetCopies = onRetryFailedTargetCopies,
+                onToggleCopyIncludeJpg = onToggleCopyIncludeJpg,
+                onToggleAutoAdvance = onToggleAutoAdvance,
                 onBatchCopyPicked = onBatchCopyPicked,
                 onBatchMovePicked = onBatchMovePicked,
                 onBatchCopyRating3Plus = onBatchCopyRating3Plus,
                 onPickSelectedFolder = onSelectTargetFolder,
+                onUseLocalSelectedFolder = onUseLocalSelectedFolder,
                 onResetSelectedFolder = onResetSelectedFolder,
             )
 
-            IconButton(onClick = onToggleExifPanel) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = "Pannello EXIF (I)",
-                    tint = if (state.showExifPanel) IrisColors.AccentYellow else IrisColors.TextPrimary,
-                )
+            if (!state.quickCullMode) {
+                IconButton(onClick = onToggleExifPanel) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = "Pannello EXIF (I)",
+                        tint = if (state.showExifPanel) IrisColors.AccentYellow else IrisColors.TextPrimary,
+                    )
+                }
             }
 
             IconButton(onClick = onToggleFullscreen) {
@@ -884,6 +1026,7 @@ private fun IrisTopAppBarOverlay(
                 sortOrder = state.sortOrder,
                 autoHideTopBarFullscreen = state.autoHideTopBarFullscreen,
                 showThumbCullingRail = state.showThumbCullingRail,
+                quickCullMode = state.quickCullMode,
                 checkUpdatesOnStartup = state.checkUpdatesOnStartup,
                 onOpenFolder = onOpenFolder,
                 onOpenSinglePhoto = onOpenSinglePhoto,
@@ -894,10 +1037,35 @@ private fun IrisTopAppBarOverlay(
                 onSortOrderChange = onSortOrderChange,
                 onSetAutoHideTopBarFullscreen = onSetAutoHideTopBarFullscreen,
                 onSetShowThumbCullingRail = onSetShowThumbCullingRail,
+                onToggleQuickCullMode = onToggleQuickCullMode,
                 onSetCheckUpdatesOnStartup = onSetCheckUpdatesOnStartup,
                 onCheckForUpdates = onCheckForUpdates,
                 onOpenDialog = onOpenDialog,
             )
         }
+    }
+}
+
+@Composable
+private fun TopBarZoomPill(
+    controller: IrisCanvasController,
+    onToggleFitOneToOne: () -> Unit,
+) {
+    val isFit = controller.isFitMode
+    val zoomLabel = if (isFit) "Fit" else "${(controller.scale * 100f).roundToInt()}%"
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (isFit) IrisColors.PillBg else IrisColors.AccentYellow)
+            .border(1.dp, IrisColors.BorderSubtle, CircleShape)
+            .clickable(onClick = onToggleFitOneToOne)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = zoomLabel,
+            color = if (isFit) IrisColors.TextPrimary else IrisColors.OnAccent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }

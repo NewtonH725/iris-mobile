@@ -63,12 +63,14 @@ private val SHORTCUT_GROUPS = listOf(
         ),
     ),
     ShortcutGroup(
-        title = "Culling & Selezionate",
+        title = "Culling & Target",
         entries = listOf(
-            ShortcutEntry("P / X / U", "Pick / Scarta / Rimuovi flag"),
+            ShortcutEntry("P / X / U", "Pick (+ copia Target) / Scarta / Rimuovi flag"),
             ShortcutEntry("1..5 / 0", "Stelle 1..5 / Azzera stelle"),
             ShortcutEntry("Canc", "Sposta coppia in .iris_trash/"),
+            ShortcutEntry("Shift+Canc", "Rimuovi copia da Target (con conferma)"),
             ShortcutEntry("Shift+C / Shift+M", "Copia / Sposta in Selezionate/"),
+            ShortcutEntry("Q / Shift+A", "Modalità Quick Cull / Auto-Advance"),
             ShortcutEntry("Ctrl+Z", "Annulla (fino a 30 livelli)"),
             ShortcutEntry("F1 / ?", "Guida / Scorciatoie"),
         ),

@@ -18,6 +18,16 @@ import java.nio.channels.FileChannel
  * + `ParcelFileDescriptor` (`FileChannel`), supporting USB-C card readers, SD cards, and scoped access.
  */
 class SafStorageBackend(private val context: Context) {
+    private val subDirCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Uri>>()
+
+    fun invalidateSubDirCache(treeUri: Uri? = null) {
+        if (treeUri == null) {
+            subDirCache.clear()
+        } else {
+            val prefix = "${treeUri}/"
+            subDirCache.keys.removeIf { it.startsWith(prefix) }
+        }
+    }
 
     fun listTreeEntries(treeUri: Uri): List<PhotoFileEntry> {
         val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return emptyList()
@@ -190,12 +200,24 @@ class SafStorageBackend(private val context: Context) {
         return out
     }
 
+    fun findSubdirectoryReadOnly(treeUri: Uri, subDirName: String): Pair<String, Uri>? {
+        val cacheKey = "$treeUri/$subDirName"
+        subDirCache[cacheKey]?.let { return it }
+        val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
+        val existing = listDirectoryChildren(treeUri, rootDocId)
+            .firstOrNull { it.isDirectory && it.name == subDirName }
+            ?: return null
+        return (existing.documentId to existing.uri).also { subDirCache[cacheKey] = it }
+    }
+
     fun findOrCreateSubdirectory(treeUri: Uri, subDirName: String): Pair<String, Uri>? {
+        val cacheKey = "$treeUri/$subDirName"
+        subDirCache[cacheKey]?.let { return it }
         val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
         val existing = listDirectoryChildren(treeUri, rootDocId)
             .firstOrNull { it.isDirectory && it.name == subDirName }
         if (existing != null) {
-            return existing.documentId to existing.uri
+            return (existing.documentId to existing.uri).also { subDirCache[cacheKey] = it }
         }
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
         val created = runCatching {
@@ -207,7 +229,121 @@ class SafStorageBackend(private val context: Context) {
             )
         }.getOrNull() ?: return null
         val createdDocId = runCatching { DocumentsContract.getDocumentId(created) }.getOrNull() ?: return null
-        return createdDocId to created
+        return (createdDocId to created).also { subDirCache[cacheKey] = it }
+    }
+
+    fun writeOrCreateDocumentInParent(
+        treeUri: Uri,
+        parentDocId: String,
+        existingUri: Uri?,
+        fileName: String,
+        mimeType: String,
+        content: String,
+    ): Uri? = runCatching {
+        val targetUri = existingUri ?: run {
+            val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+            DocumentsContract.createDocument(context.contentResolver, parentUri, mimeType, fileName)
+        } ?: return null
+
+        context.contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
+            out.write(content.toByteArray(Charsets.UTF_8))
+            out.flush()
+        } ?: return null
+        targetUri
+    }.getOrNull()
+
+    fun copyToDocumentVerified(
+        sourceUri: Uri,
+        destTreeUri: Uri,
+        destParentDocId: String,
+        destFileName: String,
+        mimeType: String,
+        expectedSizeBytes: Long,
+        checkCancelled: () -> Unit,
+    ): Uri? {
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(destTreeUri, destParentDocId)
+        val destDocUri = DocumentsContract.createDocument(
+            context.contentResolver,
+            parentUri,
+            mimeType,
+            destFileName,
+        ) ?: return null
+
+        var completed = false
+        try {
+            val totalWritten = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                context.contentResolver.openOutputStream(destDocUri, "w")?.use { output ->
+                    copyStreamWithCancel(input, output, checkCancelled)
+                }
+            } ?: -1L
+
+            if (totalWritten < 0L) return null
+            if (expectedSizeBytes > 0L && totalWritten != expectedSizeBytes) {
+                error("Dimensione scritta non corrispondente su SAF ($totalWritten != $expectedSizeBytes)")
+            }
+            completed = true
+            return destDocUri
+        } finally {
+            if (!completed) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, destDocUri) }
+            }
+        }
+    }
+
+    fun copyPosixFileToDocumentVerified(
+        sourceFile: java.io.File,
+        destTreeUri: Uri,
+        destParentDocId: String,
+        destFileName: String,
+        mimeType: String,
+        expectedSizeBytes: Long,
+        checkCancelled: () -> Unit,
+    ): Uri? {
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(destTreeUri, destParentDocId)
+        val destDocUri = DocumentsContract.createDocument(
+            context.contentResolver,
+            parentUri,
+            mimeType,
+            destFileName,
+        ) ?: return null
+
+        var completed = false
+        try {
+            val totalWritten = sourceFile.inputStream().use { input ->
+                context.contentResolver.openOutputStream(destDocUri, "w")?.use { output ->
+                    copyStreamWithCancel(input, output, checkCancelled)
+                }
+            } ?: -1L
+
+            if (totalWritten < 0L) return null
+            if (expectedSizeBytes > 0L && totalWritten != expectedSizeBytes) {
+                error("Dimensione scritta non corrispondente su SAF ($totalWritten != $expectedSizeBytes)")
+            }
+            completed = true
+            return destDocUri
+        } finally {
+            if (!completed) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, destDocUri) }
+            }
+        }
+    }
+
+    private fun copyStreamWithCancel(
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        checkCancelled: () -> Unit,
+    ): Long {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            checkCancelled()
+            val n = input.read(buffer)
+            if (n <= 0) break
+            output.write(buffer, 0, n)
+            total += n
+        }
+        output.flush()
+        return total
     }
 
     fun copyToDocument(

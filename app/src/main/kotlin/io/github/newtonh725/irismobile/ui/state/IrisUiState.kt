@@ -1,5 +1,9 @@
 package io.github.newtonh725.irismobile.ui.state
 
+import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
+import io.github.newtonh725.irismobile.core.culling.TargetSyncState
+import io.github.newtonh725.irismobile.core.io.FileRef
+import io.github.newtonh725.irismobile.core.model.CullingMetadata
 import io.github.newtonh725.irismobile.core.model.FilterMode
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.PickFlag
@@ -20,12 +24,22 @@ enum class ActiveDialog {
     SHORTCUTS,
     ABOUT,
     EMPTY_TRASH_CONFIRM,
+    REMOVE_TARGET_COPY_CONFIRM,
+}
+
+enum class SnackbarAction {
+    NONE,
+    UNDO,
+    RETRY_TARGET_COPIES,
 }
 
 data class SnackbarNotice(
     val message: String,
-    val showUndoAction: Boolean = false,
-)
+    val action: SnackbarAction = SnackbarAction.NONE,
+) {
+    val showUndoAction: Boolean
+        get() = action == SnackbarAction.UNDO
+}
 
 data class FilterCounts(
     val all: Int = 0,
@@ -42,6 +56,41 @@ data class FilterCounts(
         FilterMode.MIN_RATING_1 -> minRating1
         FilterMode.MIN_RATING_3 -> minRating3
         FilterMode.RATING_5 -> rating5
+    }
+
+    fun updateForAssetChange(oldMeta: CullingMetadata?, newMeta: CullingMetadata?): FilterCounts {
+        var dAll = 0
+        var dPicked = 0
+        var dNotRejected = 0
+        var dR1 = 0
+        var dR3 = 0
+        var dR5 = 0
+
+        if (oldMeta != null) {
+            dAll -= 1
+            if (oldMeta.pick == PickFlag.PICKED) dPicked -= 1
+            if (oldMeta.pick != PickFlag.REJECTED) dNotRejected -= 1
+            if (oldMeta.rating >= 1) dR1 -= 1
+            if (oldMeta.rating >= 3) dR3 -= 1
+            if (oldMeta.rating == 5) dR5 -= 1
+        }
+        if (newMeta != null) {
+            dAll += 1
+            if (newMeta.pick == PickFlag.PICKED) dPicked += 1
+            if (newMeta.pick != PickFlag.REJECTED) dNotRejected += 1
+            if (newMeta.rating >= 1) dR1 += 1
+            if (newMeta.rating >= 3) dR3 += 1
+            if (newMeta.rating == 5) dR5 += 1
+        }
+
+        return copy(
+            all = (all + dAll).coerceAtLeast(0),
+            pickedOnly = (pickedOnly + dPicked).coerceAtLeast(0),
+            hideRejected = (hideRejected + dNotRejected).coerceAtLeast(0),
+            minRating1 = (minRating1 + dR1).coerceAtLeast(0),
+            minRating3 = (minRating3 + dR3).coerceAtLeast(0),
+            rating5 = (rating5 + dR5).coerceAtLeast(0),
+        )
     }
 
     companion object {
@@ -95,13 +144,17 @@ data class IrisUiState(
     val autoHideTopBarFullscreen: Boolean = false,
     val checkUpdatesOnStartup: Boolean = true,
     val selectedTargetUri: String? = null,
-    val selectedTargetDisplay: String = "Selezionate (cartella corrente)",
+    val selectedTargetDisplay: String = "Scegli Target…",
     val lastOpenedFolderUri: String? = null,
+    val copyIncludeJpg: Boolean = true,
+    val autoAdvanceOnPick: Boolean = false,
+    val quickCullMode: Boolean = false,
+    val targetSyncByAssetId: Map<Long, TargetAssetStatus> = emptyMap(),
+    val targetQueuePendingCount: Int = 0,
+    val pendingRemovalAsset: PhotoAsset? = null,
+    val pendingRemovalRefs: List<FileRef> = emptyList(),
     val filterMode: FilterMode = FilterMode.ALL,
     val sortOrder: SortOrder = SortOrder.NATURAL_NAME,
-    val zoomScale: Float = 1f,
-    val fitScale: Float = 1f,
-    val isFitMode: Boolean = true,
     val canUndo: Boolean = false,
     val activeDialog: ActiveDialog = ActiveDialog.NONE,
     val trashStats: TrashStats = TrashStats(0, 0L),
@@ -120,6 +173,15 @@ data class IrisUiState(
 
     val isEmpty: Boolean
         get() = allAssets.isEmpty() && !isScanning
+
+    fun targetStatusFor(assetId: Long): TargetAssetStatus =
+        targetSyncByAssetId[assetId] ?: TargetAssetStatus()
+
+    val currentTargetStatus: TargetAssetStatus
+        get() = currentAsset?.let { targetStatusFor(it.id) } ?: TargetAssetStatus()
+
+    val failedTargetCount: Int
+        get() = targetSyncByAssetId.values.count { it.state == TargetSyncState.ERROR }
 
     fun formatCounter(): String {
         val totalAll = allAssets.size

@@ -43,6 +43,9 @@ class ImageCacheManager(
     private val requestEpoch = AtomicLong(0L)
     private var activeSelectionJob: Job? = null
     private var activePrefetchJob: Job? = null
+    private var activeMetadataJob: Job? = null
+    @Volatile
+    private var extendedMetadataEnabled: Boolean = false
     private val inFlightMutex = Mutex()
     private val inFlightFullIds = HashSet<Long>()
 
@@ -78,9 +81,30 @@ class ImageCacheManager(
     fun getCachedThumbnail(assetId: Long, maxEdge: Int): Bitmap? =
         thumbCache.get(thumbKey(assetId, maxEdge))
 
+    fun setExtendedMetadataEnabled(enabled: Boolean, currentAsset: PhotoAsset?) {
+        extendedMetadataEnabled = enabled
+        if (enabled && currentAsset != null) {
+            val current = _currentPhoto.value
+            if (current != null && current.assetId == currentAsset.id && !current.isExtendedMetadataReady) {
+                scheduleExtendedMetadata(currentAsset, current, requestEpoch.get())
+            }
+        }
+    }
+
     suspend fun getOrDecodeThumbnail(asset: PhotoAsset, maxEdge: Int): Bitmap? {
         val key = thumbKey(asset.id, maxEdge)
         thumbCache.get(key)?.let { return it }
+
+        fullCache.get(asset.id)?.let { cachedFull ->
+            if (!cachedFull.bitmap.isRecycled && cachedFull.bitmap.width > 0 && cachedFull.bitmap.height > 0) {
+                val scaled = scaleBitmapInMemory(cachedFull.bitmap, maxEdge)
+                if (scaled != null) {
+                    thumbCache.put(key, scaled)
+                    return scaled
+                }
+            }
+        }
+
         return withContext(thumbDispatcher) {
             thumbCache.get(key)?.let { return@withContext it }
             try {
@@ -104,6 +128,7 @@ class ImageCacheManager(
         val epoch = requestEpoch.incrementAndGet()
         activeSelectionJob?.cancel()
         activePrefetchJob?.cancel()
+        activeMetadataJob?.cancel()
 
         val target = assets.getOrNull(index)
         if (target == null) {
@@ -116,6 +141,9 @@ class ImageCacheManager(
         if (cached != null) {
             _isDecodingSlow.value = false
             _currentPhoto.value = cached
+            if (extendedMetadataEnabled && !cached.isExtendedMetadataReady) {
+                scheduleExtendedMetadata(target, cached, epoch)
+            }
             schedulePrefetch(assets, index, epoch)
             return
         }
@@ -130,7 +158,11 @@ class ImageCacheManager(
             }
 
             val decoded = withContext(fullDispatcher) {
-                decodeAndCacheFull(target)
+                decodeAndCacheFull(
+                    asset = target,
+                    includeExtended = extendedMetadataEnabled,
+                    isCancelled = { requestEpoch.get() != epoch },
+                )
             }
 
             slowTimerJob.cancel()
@@ -138,8 +170,25 @@ class ImageCacheManager(
                 _isDecodingSlow.value = false
                 if (decoded != null) {
                     _currentPhoto.value = decoded
+                    if (extendedMetadataEnabled && !decoded.isExtendedMetadataReady) {
+                        scheduleExtendedMetadata(target, decoded, epoch)
+                    }
                 }
                 schedulePrefetch(assets, index, epoch)
+            }
+        }
+    }
+
+    private fun scheduleExtendedMetadata(asset: PhotoAsset, decoded: DecodedPhoto, epoch: Long) {
+        activeMetadataJob?.cancel()
+        activeMetadataJob = scope.launch(fullDispatcher) {
+            if (requestEpoch.get() != epoch) return@launch
+            val enriched = decoder.populateHistogramAndExtendedExif(asset, decoded)
+            if (requestEpoch.get() == epoch) {
+                fullCache.put(asset.id, enriched)
+                if (_currentPhoto.value?.assetId == asset.id) {
+                    _currentPhoto.value = enriched
+                }
             }
         }
     }
@@ -157,15 +206,25 @@ class ImageCacheManager(
         if (targets.isEmpty()) return
 
         activePrefetchJob = scope.launch(fullDispatcher) {
+            delay(PREFETCH_DEBOUNCE_MS)
             for (asset in targets) {
                 if (requestEpoch.get() != epoch) break
                 if (fullCache.get(asset.id) != null) continue
-                decodeAndCacheFull(asset)
+                decodeAndCacheFull(
+                    asset = asset,
+                    includeExtended = false,
+                    isCancelled = { requestEpoch.get() != epoch },
+                )
             }
         }
     }
 
-    private suspend fun decodeAndCacheFull(asset: PhotoAsset): DecodedPhoto? {
+    private suspend fun decodeAndCacheFull(
+        asset: PhotoAsset,
+        includeExtended: Boolean,
+        isCancelled: () -> Boolean,
+    ): DecodedPhoto? {
+        if (isCancelled()) return null
         fullCache.get(asset.id)?.let { return it }
         val acquired = inFlightMutex.withLock {
             if (asset.id in inFlightFullIds) {
@@ -176,15 +235,21 @@ class ImageCacheManager(
             }
         }
         if (!acquired) {
-            // Brief wait if another worker is already decoding the exact same asset
             delay(40)
             return fullCache.get(asset.id)
         }
 
         return try {
-            fullCache.get(asset.id) ?: decoder.decodeFull(asset)?.also { decoded ->
-                fullCache.put(asset.id, decoded)
-            }
+            fullCache.get(asset.id)
+                ?: decoder.decodeFull(
+                    asset = asset,
+                    includeHistogramAndRawExif = includeExtended,
+                    isCancelled = isCancelled,
+                )?.also { decoded ->
+                    if (!isCancelled()) {
+                        fullCache.put(asset.id, decoded)
+                    }
+                }
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: OutOfMemoryError) {
@@ -205,11 +270,23 @@ class ImageCacheManager(
         requestEpoch.incrementAndGet()
         activeSelectionJob?.cancel()
         activePrefetchJob?.cancel()
+        activeMetadataJob?.cancel()
         _isDecodingSlow.value = false
         _currentPhoto.value = null
         fullCache.evictAll()
         thumbCache.evictAll()
     }
+
+    private fun scaleBitmapInMemory(source: Bitmap, maxEdge: Int): Bitmap? = runCatching {
+        val longEdge = maxOf(source.width, source.height)
+        if (longEdge <= maxEdge || longEdge <= 0) {
+            return@runCatching source.copy(Bitmap.Config.ARGB_8888, false)
+        }
+        val ratio = maxEdge.toFloat() / longEdge.toFloat()
+        val w = (source.width * ratio).toInt().coerceAtLeast(1)
+        val h = (source.height * ratio).toInt().coerceAtLeast(1)
+        Bitmap.createScaledBitmap(source, w, h, true)
+    }.getOrNull()
 
     fun dispose() {
         clear()
@@ -222,6 +299,7 @@ class ImageCacheManager(
 
     private companion object {
         private const val SPINNER_THRESHOLD_MS = 120L
+        private const val PREFETCH_DEBOUNCE_MS = 30L
 
         private val PREFETCH_PLAN = listOf(
             PrefetchTarget(offset = +1, priority = 100),
