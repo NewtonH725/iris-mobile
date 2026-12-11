@@ -6,12 +6,15 @@ import io.github.newtonh725.irismobile.core.model.AssetKind
 import io.github.newtonh725.irismobile.core.model.CullingMetadata
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.SortOrder
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Scans directory entries, groups `RAW + JPG + XMP` sidecars by case-insensitive stem,
- * and sorts results using Iris Desktop's natural name or modified-time order.
+ * Scans directory entries (flat or recursive), groups `RAW + JPG + XMP` sidecars scoped per
+ * directory by case-insensitive stem, and sorts results using Iris Desktop's natural name or
+ * modified-time order.
  */
 public object FolderScanner {
+    private val nextAssetId = AtomicLong(1L)
     /**
      * 12 supported RAW extensions (ASCII lowercase).
      */
@@ -30,7 +33,8 @@ public object FolderScanner {
     private val ALL_IMAGE_EXTENSIONS: Set<String> = RAW_EXTENSIONS + STANDARD_EXTENSIONS
 
     /**
-     * Groups [entries] into [PhotoAsset] pairs/singles and returns them sorted by [sortOrder].
+     * Groups [entries] into [PhotoAsset] pairs/singles scoped per [PhotoFileEntry.relativeParent]
+     * and returns them sorted by [sortOrder].
      *
      * @param xmpReader optional callback to parse [CullingMetadata] when an XMP sidecar is present.
      */
@@ -39,7 +43,7 @@ public object FolderScanner {
         sortOrder: SortOrder = SortOrder.NATURAL_NAME,
         xmpReader: (FileRef) -> CullingMetadata = { CullingMetadata() },
     ): List<PhotoAsset> {
-        val buckets = LinkedHashMap<String, StemBucket>()
+        val buckets = LinkedHashMap<GroupKey, StemBucket>()
 
         for (entry in entries) {
             val name = entry.name
@@ -47,13 +51,17 @@ public object FolderScanner {
             val dotIdx = name.lastIndexOf('.')
             if (dotIdx <= 0 || dotIdx == name.length - 1) continue
 
+            val relParent = normalizeRelativeParent(entry.relativeParent)
+            val relParentLower = asciiLowercase(relParent)
             val rawStem = name.substring(0, dotIdx)
             val extLower = asciiLowercase(name.substring(dotIdx + 1))
 
             when {
                 extLower in RAW_EXTENSIONS -> {
-                    val key = asciiLowercase(rawStem)
-                    val bucket = buckets.getOrPut(key) { StemBucket(displayStem = rawStem) }
+                    val key = GroupKey(relParentLower, asciiLowercase(rawStem))
+                    val bucket = buckets.getOrPut(key) {
+                        StemBucket(displayStem = rawStem, relativeParent = relParent)
+                    }
                     if (bucket.rawRef == null) {
                         bucket.rawRef = entry.toFileRef()
                         bucket.displayStem = rawStem
@@ -61,8 +69,10 @@ public object FolderScanner {
                 }
 
                 extLower in STANDARD_EXTENSIONS -> {
-                    val key = asciiLowercase(rawStem)
-                    val bucket = buckets.getOrPut(key) { StemBucket(displayStem = rawStem) }
+                    val key = GroupKey(relParentLower, asciiLowercase(rawStem))
+                    val bucket = buckets.getOrPut(key) {
+                        StemBucket(displayStem = rawStem, relativeParent = relParent)
+                    }
                     val candidate = entry.toFileRef()
                     if (shouldReplaceStandardRef(bucket.jpgRef, bucket.jpgExt, extLower)) {
                         bucket.jpgRef = candidate
@@ -71,13 +81,13 @@ public object FolderScanner {
                 }
 
                 extLower == "xmp" -> {
-                    classifyXmpSidecar(rawStem, entry.toFileRef(), buckets)
+                    classifyXmpSidecar(relParent, relParentLower, rawStem, entry.toFileRef(), buckets)
                 }
             }
         }
 
         val assets = ArrayList<PhotoAsset>(buckets.size)
-        for ((key, bucket) in buckets) {
+        for (bucket in buckets.values) {
             val rawRef = bucket.rawRef
             val jpgRef = bucket.jpgRef
             if (rawRef == null && jpgRef == null) continue
@@ -98,7 +108,7 @@ public object FolderScanner {
             }
 
             assets += PhotoAsset(
-                id = fnv1a64(key),
+                id = nextAssetId.getAndIncrement(),
                 stem = bucket.displayStem,
                 rawRef = rawRef,
                 jpgRef = jpgRef,
@@ -107,18 +117,28 @@ public object FolderScanner {
                 fileSizeBytes = totalSize,
                 modifiedTsSeconds = maxModified,
                 culling = culling,
+                relativeParent = bucket.relativeParent,
             )
         }
 
-        val comparator = when (sortOrder) {
-            SortOrder.NATURAL_NAME -> Comparator<PhotoAsset> { a, b -> naturalCompare(a.stem, b.stem) }
-            SortOrder.MODIFIED_TIME -> Comparator<PhotoAsset> { a, b ->
-                val cmp = a.modifiedTsSeconds.compareTo(b.modifiedTsSeconds)
-                if (cmp != 0) cmp else naturalCompare(a.stem, b.stem)
+        assets.sortWith { a, b -> compareAssets(a, b, sortOrder) }
+        return assets
+    }
+
+    public fun compareAssets(a: PhotoAsset, b: PhotoAsset, sortOrder: SortOrder): Int = when (sortOrder) {
+        SortOrder.NATURAL_NAME -> {
+            val relCmp = naturalCompare(a.relativeParent, b.relativeParent)
+            if (relCmp != 0) relCmp else naturalCompare(a.stem, b.stem)
+        }
+        SortOrder.MODIFIED_TIME -> {
+            val tsCmp = a.modifiedTsSeconds.compareTo(b.modifiedTsSeconds)
+            if (tsCmp != 0) {
+                tsCmp
+            } else {
+                val relCmp = naturalCompare(a.relativeParent, b.relativeParent)
+                if (relCmp != 0) relCmp else naturalCompare(a.stem, b.stem)
             }
         }
-        assets.sortWith(comparator)
-        return assets
     }
 
     /**
@@ -192,9 +212,11 @@ public object FolderScanner {
     }
 
     private fun classifyXmpSidecar(
+        relParent: String,
+        relParentLower: String,
         stemBeforeXmp: String,
         ref: FileRef,
-        buckets: LinkedHashMap<String, StemBucket>,
+        buckets: LinkedHashMap<GroupKey, StemBucket>,
     ) {
         val innerDot = stemBeforeXmp.lastIndexOf('.')
         if (innerDot > 0 && innerDot < stemBeforeXmp.length - 1) {
@@ -202,8 +224,10 @@ public object FolderScanner {
             if (innerExt in ALL_IMAGE_EXTENSIONS) {
                 // Darktable style: <stem>.<ext>.xmp -> secondary priority
                 val baseStem = stemBeforeXmp.substring(0, innerDot)
-                val key = asciiLowercase(baseStem)
-                val bucket = buckets.getOrPut(key) { StemBucket(displayStem = baseStem) }
+                val key = GroupKey(relParentLower, asciiLowercase(baseStem))
+                val bucket = buckets.getOrPut(key) {
+                    StemBucket(displayStem = baseStem, relativeParent = relParent)
+                }
                 if (bucket.secondaryXmpRef == null) {
                     bucket.secondaryXmpRef = ref
                 }
@@ -212,12 +236,17 @@ public object FolderScanner {
         }
 
         // Lightroom / digiKam style: <stem>.xmp -> primary priority
-        val key = asciiLowercase(stemBeforeXmp)
-        val bucket = buckets.getOrPut(key) { StemBucket(displayStem = stemBeforeXmp) }
+        val key = GroupKey(relParentLower, asciiLowercase(stemBeforeXmp))
+        val bucket = buckets.getOrPut(key) {
+            StemBucket(displayStem = stemBeforeXmp, relativeParent = relParent)
+        }
         if (bucket.primaryXmpRef == null) {
             bucket.primaryXmpRef = ref
         }
     }
+
+    private fun normalizeRelativeParent(relParent: String): String =
+        relParent.replace('\\', '/').trim('/')
 
     private fun shouldReplaceStandardRef(
         current: FileRef?,
@@ -254,17 +283,14 @@ public object FolderScanner {
         return chars.concatToString()
     }
 
-    private fun fnv1a64(key: String): Long {
-        var hash = -3750763034362895579L // 0xcbf29ce484222325UL.toLong()
-        for (i in key.indices) {
-            hash = hash xor key[i].code.toLong()
-            hash *= 1099511628211L
-        }
-        return hash
-    }
+    private data class GroupKey(
+        val relativeParentLower: String,
+        val stemLower: String,
+    )
 
     private class StemBucket(
         var displayStem: String,
+        val relativeParent: String,
         var rawRef: FileRef? = null,
         var jpgRef: FileRef? = null,
         var jpgExt: String? = null,

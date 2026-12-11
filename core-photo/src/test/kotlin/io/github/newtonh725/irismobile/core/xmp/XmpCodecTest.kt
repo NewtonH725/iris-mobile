@@ -55,4 +55,17 @@ class XmpCodecTest {
         assertEquals(CullingMetadata(), XmpCodec.parse("<<<not xml at all"))
         assertEquals(CullingMetadata(), XmpCodec.parse(""))
     }
+
+    @Test
+    fun ignoresXmlCommentsWhenParsing() {
+        val xml = """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+             <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <!-- <xmp:Rating>5</xmp:Rating> digiKam:PickLabel="3" -->
+              <rdf:Description rdf:about="" xmp:Rating="2" digiKam:PickLabel="1"/>
+             </rdf:RDF>
+            </x:xmpmeta>
+        """.trimIndent()
+        assertEquals(CullingMetadata(rating = 2, pick = PickFlag.REJECTED), XmpCodec.parse(xml))
+    }
 }

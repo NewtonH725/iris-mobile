@@ -82,6 +82,7 @@ private val SHORTCUT_GROUPS = listOf(
             ShortcutEntry("Doppio tap", "Alterna Fit ↔ 100% sul punto toccato"),
             ShortcutEntry("Pinch 2 dita", "Zoom continuo con snap 100% e Fit"),
             ShortcutEntry("Swipe orizzontale", "Cambia foto in modalità Fit"),
+            ShortcutEntry("Pressione lunga Griglia", "Menu culling rapido su miniatura"),
             ShortcutEntry("Rotella / Hover", "Zoom 1.15x / Ancoraggio stilo per Z"),
         ),
     ),

@@ -211,6 +211,7 @@ fun IrisCanvas(
     onNextPhoto: () -> Unit,
     onPreviousPhoto: () -> Unit,
     onSingleTapInFit: () -> Unit,
+    onUserInteraction: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
@@ -221,12 +222,16 @@ fun IrisCanvas(
     val latestNext by rememberUpdatedState(onNextPhoto)
     val latestPrev by rememberUpdatedState(onPreviousPhoto)
     val latestSingleTap by rememberUpdatedState(onSingleTapInFit)
+    val latestUserInteraction by rememberUpdatedState(onUserInteraction)
 
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    var lastResetKey by remember { mutableStateOf<Pair<Long, Bitmap>?>(null) }
     var swipeVisualOffsetX by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(assetId, bitmap, viewportSize) {
-        if (viewportSize.width > 0 && viewportSize.height > 0) {
+    LaunchedEffect(assetId, bitmap) {
+        val key = assetId to bitmap
+        if (viewportSize.width > 0 && viewportSize.height > 0 && lastResetKey != key) {
+            lastResetKey = key
             controller.updateGeometry(
                 vpW = viewportSize.width.toFloat(),
                 vpH = viewportSize.height.toFloat(),
@@ -243,12 +248,18 @@ fun IrisCanvas(
             .fillMaxSize()
             .onSizeChanged { newSize ->
                 viewportSize = newSize
+                val key = assetId to bitmap
+                val shouldReset = lastResetKey != key && newSize.width > 0 && newSize.height > 0
+                if (shouldReset) {
+                    lastResetKey = key
+                    swipeVisualOffsetX = 0f
+                }
                 controller.updateGeometry(
                     vpW = newSize.width.toFloat(),
                     vpH = newSize.height.toFloat(),
                     imgW = bitmap.width.toFloat(),
                     imgH = bitmap.height.toFloat(),
-                    resetToFit = false,
+                    resetToFit = shouldReset,
                 )
             }
             .pointerInput(assetId, bitmap) {
@@ -275,6 +286,7 @@ fun IrisCanvas(
                                 if (change != null) {
                                     controller.lastHoverPosition = change.position
                                     controller.zoomByWheel(change.scrollDelta.y, change.position)
+                                    latestUserInteraction()
                                     change.consume()
                                 }
                                 continue
@@ -337,15 +349,14 @@ fun IrisCanvas(
                                         pendingSingleTapJob?.cancel()
                                         lastTapTimeMs = 0L
                                         controller.toggleFitAndOneToOne(downPos)
+                                        latestUserInteraction()
                                     } else {
                                         lastTapTimeMs = downTime
                                         lastTapPos = downPos
                                         pendingSingleTapJob?.cancel()
                                         pendingSingleTapJob = scope.launch {
                                             delay(DOUBLE_TAP_TIMEOUT_MS)
-                                            if (controller.isFitMode) {
-                                                latestSingleTap()
-                                            }
+                                            latestSingleTap()
                                         }
                                     }
                                 }
@@ -378,6 +389,7 @@ fun IrisCanvas(
                                     prevCentroid = centroid
                                     prevSpan = span
                                 }
+                                latestUserInteraction()
                                 pressed.forEach { it.consume() }
                             } else if (!wasMultiTouch) {
                                 val current = pressed[0]
@@ -392,9 +404,11 @@ fun IrisCanvas(
 
                                 if (controller.isHoldZoomActive) {
                                     controller.panBy(delta)
+                                    latestUserInteraction()
                                     current.consume()
                                 } else if (!controller.isFitMode) {
                                     controller.panBy(delta)
+                                    latestUserInteraction()
                                     current.consume()
                                 } else if (movedBeyondSlop) {
                                     if (!isHorizontalSwipe && abs(cumulativeDrag.x) > abs(cumulativeDrag.y) * 1.1f) {
@@ -425,7 +439,11 @@ fun IrisCanvas(
             val topLeftX = (size.width / 2f + controller.offset.x + extraX - dstW / 2f).roundToInt()
             val topLeftY = (size.height / 2f + controller.offset.y - dstH / 2f).roundToInt()
 
-            val quality = if (currentScale > 2.0f) FilterQuality.None else FilterQuality.Medium
+            val quality = when {
+                currentScale > 2.0f -> FilterQuality.None
+                currentScale <= 1.0f -> FilterQuality.High
+                else -> FilterQuality.Medium
+            }
             drawImage(
                 image = imageBitmap,
                 srcOffset = IntOffset.Zero,

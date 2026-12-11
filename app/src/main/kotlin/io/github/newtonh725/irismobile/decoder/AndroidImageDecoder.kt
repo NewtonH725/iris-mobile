@@ -72,18 +72,22 @@ class AndroidImageDecoder(
         }
 
         if (isCancelled()) return null
-        val (decodedBmp, sourceLabel, exifBytes, directRef) = rawResult ?: return null
+        val intermediate = rawResult ?: return null
         val exif = extractCombinedExif(
             asset = asset,
-            embeddedOrHeaderBytes = exifBytes,
-            directRef = directRef,
+            embeddedOrHeaderBytes = intermediate.exifOrIccBytes,
+            directRef = intermediate.directRef,
             allowSlowRawFallback = includeHistogramAndRawExif,
         )
         if (isCancelled()) {
-            decodedBmp.recycle()
+            intermediate.bitmap.recycle()
             return null
         }
-        val orientedBmp = applyExifOrientation(decodedBmp, exif.orientation)
+        val orientedBmp = if (intermediate.alreadyOriented) {
+            intermediate.bitmap
+        } else {
+            applyExifOrientation(intermediate.bitmap, exif.orientation)
+        }
         val finalBmp = normalizeAndClampBitmap(orientedBmp, MAX_FULL_DECODE_EDGE) ?: return null
         if (isCancelled()) {
             finalBmp.recycle()
@@ -106,7 +110,7 @@ class AndroidImageDecoder(
             height = finalBmp.height,
             exif = exif,
             histogram = histogram,
-            sourceLabel = sourceLabel,
+            sourceLabel = intermediate.sourceLabel,
             isExtendedMetadataReady = includeHistogramAndRawExif,
         )
     } catch (_: OutOfMemoryError) {
@@ -128,22 +132,14 @@ class AndroidImageDecoder(
 
         var extendedExif = decoded.exif
         val rawRef = asset.rawRef
-        if (rawRef != null && (extendedExif.lensModel == null || extendedExif.cameraModel == null)) {
+        if (rawRef != null && hasMissingCoreExifInfo(extendedExif)) {
             val rawExif = readExifInterfaceFromRef(rawRef)
             if (rawExif != null) {
-                val camera = extendedExif.cameraModel
-                    ?: ExifSanitizer.sanitizeString(rawExif.getAttribute(ExifInterface.TAG_MODEL))
-                val lens = extendedExif.lensModel
-                    ?: ExifSanitizer.sanitizeString(rawExif.getAttribute(ExifInterface.TAG_LENS_MODEL))
-                val dateTaken = extendedExif.dateTaken
-                    ?: ExifSanitizer.sanitizeString(
-                        rawExif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
-                            ?: rawExif.getAttribute(ExifInterface.TAG_DATETIME),
-                    )
-                extendedExif = extendedExif.copy(
-                    cameraModel = camera,
-                    lensModel = lens,
-                    dateTaken = dateTaken,
+                extendedExif = mergeExifInfo(
+                    base = extendedExif,
+                    exifA = rawExif,
+                    exifB = null,
+                    embeddedOrHeaderBytes = null,
                 )
             }
         }
@@ -154,22 +150,39 @@ class AndroidImageDecoder(
         )
     }
 
-    fun decodeThumbnail(asset: PhotoAsset, maxEdge: Int): Bitmap? = try {
+    fun decodeThumbnail(
+        asset: PhotoAsset,
+        maxEdge: Int,
+        isCancelled: () -> Boolean = { false },
+    ): Bitmap? {
+        return try {
+        if (isCancelled()) return null
         var previewResult = PreviewExtractor.extract(asset) { ref ->
             storage.openRandomAccess(ref)
         }
+        if (isCancelled()) return null
 
-        var rawPair = decodeThumbFromPreview(asset, previewResult, maxEdge)
-        if (rawPair == null && previewResult is PreviewResult.DirectStandardImage && asset.rawRef != null) {
+        var thumbIntermediate = decodeThumbFromPreview(asset, previewResult, maxEdge)
+        if (thumbIntermediate == null && previewResult is PreviewResult.DirectStandardImage && asset.rawRef != null) {
+            if (isCancelled()) return null
             val rawOnlyAsset = asset.copy(kind = AssetKind.RAW_ONLY, jpgRef = null)
             previewResult = PreviewExtractor.extract(rawOnlyAsset) { ref ->
                 storage.openRandomAccess(ref)
             }
-            rawPair = decodeThumbFromPreview(rawOnlyAsset, previewResult, maxEdge)
+            if (isCancelled()) return null
+            thumbIntermediate = decodeThumbFromPreview(rawOnlyAsset, previewResult, maxEdge)
         }
 
-        val (rawBmp, orientation) = rawPair ?: return null
-        val oriented = applyExifOrientation(rawBmp, orientation)
+        val intermediate = thumbIntermediate ?: return null
+        if (isCancelled()) {
+            intermediate.bitmap.recycle()
+            return null
+        }
+        val oriented = if (intermediate.alreadyOriented) {
+            intermediate.bitmap
+        } else {
+            applyExifOrientation(intermediate.bitmap, intermediate.orientation)
+        }
         normalizeAndClampBitmap(oriented, maxEdge)
     } catch (_: OutOfMemoryError) {
         System.gc()
@@ -177,12 +190,25 @@ class AndroidImageDecoder(
     } catch (_: Throwable) {
         null
     }
+    }
+
+    private data class DecodedBitmapWithState(
+        val bitmap: Bitmap,
+        val alreadyOriented: Boolean,
+    )
 
     private data class FullDecodeIntermediate(
         val bitmap: Bitmap,
         val sourceLabel: String,
         val exifOrIccBytes: ByteArray?,
         val directRef: FileRef?,
+        val alreadyOriented: Boolean,
+    )
+
+    private data class ThumbDecodeIntermediate(
+        val bitmap: Bitmap,
+        val orientation: Int,
+        val alreadyOriented: Boolean,
     )
 
     private fun decodeFullFromPreview(
@@ -197,17 +223,18 @@ class AndroidImageDecoder(
                 "WEBP" -> "WEBP"
                 else -> ext.ifBlank { "IMG" }
             }
-            val bmp = decodeRefSubsampled(previewResult.ref, MAX_FULL_DECODE_EDGE) ?: return null
+            val decoded = decodeRefSubsampled(previewResult.ref, MAX_FULL_DECODE_EDGE) ?: return null
             val headerBytes = if (ext == "JPG" || ext == "JPEG") {
                 storage.readBytes(previewResult.ref, maxBytes = ICC_HEADER_READ_BYTES)
             } else {
                 null
             }
             FullDecodeIntermediate(
-                bitmap = bmp,
+                bitmap = decoded.bitmap,
                 sourceLabel = label,
                 exifOrIccBytes = headerBytes,
                 directRef = previewResult.ref,
+                alreadyOriented = decoded.alreadyOriented,
             )
         }
 
@@ -219,6 +246,7 @@ class AndroidImageDecoder(
                 sourceLabel = previewResult.preview.sourceLabel,
                 exifOrIccBytes = bytes,
                 directRef = null,
+                alreadyOriented = false,
             )
         }
 
@@ -229,7 +257,8 @@ class AndroidImageDecoder(
                 bitmap = bmp,
                 sourceLabel = "Android-RawFallback",
                 exifOrIccBytes = null,
-                directRef = null,
+                directRef = ref,
+                alreadyOriented = true,
             )
         }
     }
@@ -238,29 +267,32 @@ class AndroidImageDecoder(
         asset: PhotoAsset,
         previewResult: PreviewResult,
         maxEdge: Int,
-    ): Pair<Bitmap, Int>? = when (previewResult) {
+    ): ThumbDecodeIntermediate? = when (previewResult) {
         is PreviewResult.DirectStandardImage -> {
-            val bmp = decodeRefSubsampled(previewResult.ref, maxEdge) ?: return null
-            val orient = readExifOrientationFromRef(previewResult.ref)
-            bmp to orient
+            val decoded = decodeRefSubsampled(previewResult.ref, maxEdge) ?: return null
+            val orient = if (decoded.alreadyOriented) {
+                ExifInterface.ORIENTATION_NORMAL
+            } else {
+                readExifOrientationFromRef(previewResult.ref)
+            }
+            ThumbDecodeIntermediate(decoded.bitmap, orient, decoded.alreadyOriented)
         }
 
         is PreviewResult.EmbeddedJpeg -> {
             val bytes = previewResult.preview.jpegBytes
             val bmp = decodeBytesSubsampled(bytes, maxEdge) ?: return null
             val orient = readExifOrientationFromBytes(bytes)
-            bmp to orient
+            ThumbDecodeIntermediate(bmp, orient, alreadyOriented = false)
         }
 
         is PreviewResult.RequiresPlatformFallback -> {
             val ref = asset.rawRef ?: asset.jpgRef ?: return null
             val bmp = decodeFallbackPlatform(ref, maxFallbackEdge = maxEdge) ?: return null
-            val orient = readExifOrientationFromRef(ref)
-            bmp to orient
+            ThumbDecodeIntermediate(bmp, ExifInterface.ORIENTATION_NORMAL, alreadyOriented = true)
         }
     }
 
-    private fun decodeRefSubsampled(ref: FileRef, maxEdge: Int): Bitmap? {
+    private fun decodeRefSubsampled(ref: FileRef, maxEdge: Int): DecodedBitmapWithState? {
         if (!isUriRef(ref)) {
             val fileBmp = runCatching {
                 val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -276,8 +308,8 @@ class AndroidImageDecoder(
                 }
                 BitmapFactory.decodeFile(ref.uriOrPath, decodeOpts)
             }.getOrNull()
-            if (fileBmp != null) return fileBmp
-            return decodeFallbackPlatform(ref, maxEdge)
+            if (fileBmp != null) return DecodedBitmapWithState(fileBmp, alreadyOriented = false)
+            return decodeFallbackPlatform(ref, maxEdge)?.let { DecodedBitmapWithState(it, alreadyOriented = true) }
         }
 
         val uri = Uri.parse(ref.uriOrPath)
@@ -302,7 +334,7 @@ class AndroidImageDecoder(
                 BitmapFactory.decodeFileDescriptor(fd, null, decodeOpts)
             }
         }.getOrNull()
-        if (fdBmp != null) return fdBmp
+        if (fdBmp != null) return DecodedBitmapWithState(fdBmp, alreadyOriented = false)
 
         // 2. Fallback: two-pass InputStream decode
         val streamBmp = runCatching {
@@ -323,10 +355,10 @@ class AndroidImageDecoder(
                 BitmapFactory.decodeStream(input, null, decodeOpts)
             }
         }.getOrNull()
-        if (streamBmp != null) return streamBmp
+        if (streamBmp != null) return DecodedBitmapWithState(streamBmp, alreadyOriented = false)
 
-        // 3. Final fallback: Android ImageDecoder
-        return decodeFallbackPlatform(ref, maxEdge)
+        // 3. Final fallback: Android ImageDecoder (auto-rotates via EXIF)
+        return decodeFallbackPlatform(ref, maxEdge)?.let { DecodedBitmapWithState(it, alreadyOriented = true) }
     }
 
     private fun decodeBytesSubsampled(bytes: ByteArray, maxEdge: Int): Bitmap? = runCatching {
@@ -434,6 +466,20 @@ class AndroidImageDecoder(
         val exifA = primaryExif ?: rawExif
         val exifB = if (primaryExif != null) rawExif else null
 
+        return mergeExifInfo(
+            base = null,
+            exifA = exifA,
+            exifB = exifB,
+            embeddedOrHeaderBytes = embeddedOrHeaderBytes,
+        )
+    }
+
+    private fun mergeExifInfo(
+        base: ExifInfo?,
+        exifA: ExifInterface?,
+        exifB: ExifInterface?,
+        embeddedOrHeaderBytes: ByteArray?,
+    ): ExifInfo {
         fun tag(name: String): String? =
             exifA?.getAttribute(name)?.takeIf { it.isNotBlank() }
                 ?: exifB?.getAttribute(name)?.takeIf { it.isNotBlank() }
@@ -454,24 +500,31 @@ class AndroidImageDecoder(
             return null
         }
 
-        val cameraModel = ExifSanitizer.sanitizeString(tag(ExifInterface.TAG_MODEL))
-        val lensModel = ExifSanitizer.sanitizeString(tag(ExifInterface.TAG_LENS_MODEL))
-        val focalMm = doubleTag(ExifInterface.TAG_FOCAL_LENGTH)
-        val focal35 = intTag(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM)
-        val exposureSec = doubleTag(ExifInterface.TAG_EXPOSURE_TIME)
-        val shutter = ExifSanitizer.formatShutterSpeed(exposureSec)
-        val aperture = doubleTag(ExifInterface.TAG_F_NUMBER)
-        val iso = intTag(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
-            ?: intTag("ISOSpeedRatings")
-        val orientation = (exifA?.getAttributeInt(
+        val cameraModel = base?.cameraModel ?: ExifSanitizer.sanitizeString(tag(ExifInterface.TAG_MODEL))
+        val lensModel = base?.lensModel ?: ExifSanitizer.sanitizeString(tag(ExifInterface.TAG_LENS_MODEL))
+        val focalMm = base?.focalLengthMm ?: doubleTag(ExifInterface.TAG_FOCAL_LENGTH)
+        val focal35 = base?.focalLength35mm ?: intTag(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM)
+        val shutter = base?.shutterSpeed ?: ExifSanitizer.formatShutterSpeed(doubleTag(ExifInterface.TAG_EXPOSURE_TIME))
+        val aperture = base?.aperture ?: doubleTag(ExifInterface.TAG_F_NUMBER)
+        val iso = base?.iso ?: intTag(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY) ?: intTag("ISOSpeedRatings")
+        val orientation = base?.orientation ?: (exifA?.getAttributeInt(
             ExifInterface.TAG_ORIENTATION,
             ExifInterface.ORIENTATION_NORMAL,
         ) ?: ExifInterface.ORIENTATION_NORMAL).coerceIn(1, 8)
-        val dateTaken = ExifSanitizer.sanitizeString(
+        val dateTaken = base?.dateTaken ?: ExifSanitizer.sanitizeString(
             tag(ExifInterface.TAG_DATETIME_ORIGINAL) ?: tag(ExifInterface.TAG_DATETIME),
         )
 
-        val colorProfile = embeddedOrHeaderBytes?.let { JpegHeaderInspector.inspectColorProfile(it) }
+        val exifColorSpace = when (intTag(ExifInterface.TAG_COLOR_SPACE)) {
+            1 -> "sRGB"
+            2 -> "Adobe RGB"
+            65535 -> "Uncalibrated"
+            else -> null
+        }
+        val embeddedIcc = embeddedOrHeaderBytes?.let { JpegHeaderInspector.inspectEmbeddedColorProfile(it) }
+        val colorProfile = embeddedIcc
+            ?: exifColorSpace
+            ?: base?.colorProfile
             ?: "sRGB"
 
         return ExifInfo(
@@ -487,6 +540,15 @@ class AndroidImageDecoder(
             dateTaken = dateTaken,
         )
     }
+
+    private fun hasMissingCoreExifInfo(exif: ExifInfo): Boolean =
+        exif.cameraModel == null ||
+            exif.lensModel == null ||
+            exif.focalLengthMm == null ||
+            exif.shutterSpeed == null ||
+            exif.aperture == null ||
+            exif.iso == null ||
+            exif.dateTaken == null
 
     private fun hasMissingCoreExifTags(exif: ExifInterface): Boolean =
         exif.getAttribute(ExifInterface.TAG_MODEL).isNullOrBlank() ||

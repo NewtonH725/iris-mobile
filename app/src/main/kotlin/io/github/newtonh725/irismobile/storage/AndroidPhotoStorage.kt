@@ -44,6 +44,7 @@ class AndroidPhotoStorage(
         treeUri: Uri,
         sortOrder: SortOrder = SortOrder.NATURAL_NAME,
         persistPermission: Boolean = true,
+        selectedTargetUri: String? = null,
     ): Result<OpenedLocation> = withContext(Dispatchers.IO) {
         runCatching {
             takePersistablePermissionIfPossible(treeUri, persistPermission)
@@ -51,7 +52,12 @@ class AndroidPhotoStorage(
 
             val posixDir = posix.resolveTreeUri(treeUri)
             if (posixDir != null) {
-                val entries = posix.listDirectoryEntries(posixDir)
+                val excludedPosixDir = resolveExcludedPosixTargetDir(posixDir, selectedTargetUri)
+                val entries = posix.listDirectoryEntries(
+                    dir = posixDir,
+                    recursive = true,
+                    excludedDir = excludedPosixDir,
+                )
                 val xmpCount = entries.count { it.name.endsWith(".xmp", ignoreCase = true) }
                 val deferXmp = xmpCount > 8
                 val assets = FolderScanner.scan(
@@ -69,7 +75,19 @@ class AndroidPhotoStorage(
                     needsBackgroundXmpHydration = deferXmp,
                 )
             } else {
-                val entries = saf.listTreeEntries(treeUri)
+                saf.invalidateSubDirCache(treeUri)
+                val excludedSubDirName = if (selectedTargetUri == IrisConfig.LOCAL_SELEZIONATE_SENTINEL) {
+                    AndroidCullingExecutor.DEFAULT_SELECTED_DIR_NAME
+                } else {
+                    null
+                }
+                val excludedDocId = resolveExcludedSafDocId(treeUri, selectedTargetUri)
+                val entries = saf.listTreeEntries(
+                    treeUri = treeUri,
+                    recursive = true,
+                    excludedDocId = excludedDocId,
+                    excludedSubDirName = excludedSubDirName,
+                )
                 val hasXmp = entries.any { it.name.endsWith(".xmp", ignoreCase = true) }
                 val assets = FolderScanner.scan(
                     entries = entries,
@@ -87,6 +105,24 @@ class AndroidPhotoStorage(
                 )
             }
         }
+    }
+
+    private fun resolveExcludedPosixTargetDir(sourceDir: File, selectedTargetUri: String?): File? {
+        if (selectedTargetUri.isNullOrBlank()) return null
+        if (selectedTargetUri == IrisConfig.LOCAL_SELEZIONATE_SENTINEL) {
+            return File(sourceDir, AndroidCullingExecutor.DEFAULT_SELECTED_DIR_NAME)
+        }
+        val targetUri = runCatching { Uri.parse(selectedTargetUri) }.getOrNull() ?: return null
+        return posix.resolveTreeUri(targetUri)
+    }
+
+    private fun resolveExcludedSafDocId(sourceTreeUri: Uri, selectedTargetUri: String?): String? {
+        if (selectedTargetUri.isNullOrBlank() || selectedTargetUri == IrisConfig.LOCAL_SELEZIONATE_SENTINEL) {
+            return null
+        }
+        val targetUri = runCatching { Uri.parse(selectedTargetUri) }.getOrNull() ?: return null
+        if (targetUri.authority != sourceTreeUri.authority) return null
+        return runCatching { android.provider.DocumentsContract.getTreeDocumentId(targetUri) }.getOrNull()
     }
 
     suspend fun openSingleFile(

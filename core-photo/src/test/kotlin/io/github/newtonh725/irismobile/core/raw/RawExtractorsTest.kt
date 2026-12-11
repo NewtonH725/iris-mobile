@@ -29,6 +29,7 @@ class RawExtractorsTest {
 
         val srgbJpeg = SyntheticFixtures.buildJpeg(width = 1200, height = 800, sofMarker = 0xC0)
         assertEquals("sRGB", JpegHeaderInspector.inspectColorProfile(srgbJpeg))
+        assertNull(JpegHeaderInspector.inspectEmbeddedColorProfile(srgbJpeg))
         assertNull(JpegHeaderInspector.inspectDimensions(byteArrayOf(0x00, 0x01)))
     }
 
@@ -74,11 +75,11 @@ class RawExtractorsTest {
         SyntheticFixtures.writeU16LE(buf, 2, 42)
         SyntheticFixtures.writeU32LE(buf, 4, ifd0Offset.toLong())
 
-        // IFD0: 3 entries
+        // IFD0: 3 entries (SubIFDs using TIFF type 13 = IFD)
         SyntheticFixtures.writeU16LE(buf, ifd0Offset, 3)
         writeIfdEntryLE(buf, ifd0Offset + 2, 0x0201, 4, 1, smallOffset.toLong())
         writeIfdEntryLE(buf, ifd0Offset + 14, 0x0202, 4, 1, smallThumb.size.toLong())
-        writeIfdEntryLE(buf, ifd0Offset + 26, 0x014A, 4, 1, subIfdOffset.toLong())
+        writeIfdEntryLE(buf, ifd0Offset + 26, 0x014A, 13, 1, subIfdOffset.toLong())
         SyntheticFixtures.writeU32LE(buf, ifd0Offset + 38, 0L)
 
         // SubIFD: 2 entries

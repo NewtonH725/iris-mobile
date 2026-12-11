@@ -27,10 +27,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,6 +49,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,7 +94,7 @@ fun BoxScope.TabletMainScreen(
 ) {
     val useExifSidebar = profile.useExifSidebar
     val showGridSizeSlider = profile.showGridSizeSlider
-    val showTopBar = !state.isFullscreen || (state.overlaysVisible && state.topBarVisibleInFullscreen)
+    val showTopBar = !state.isFullscreen || state.topBarVisibleInFullscreen
     val showBottomOverlays = !state.isFullscreen || state.overlaysVisible
 
     Row(modifier = Modifier.fillMaxSize()) {
@@ -105,7 +110,8 @@ fun BoxScope.TabletMainScreen(
                     .fillMaxWidth(),
             ) {
                 val paneMaxWidth = maxWidth
-                val isCompactWidth = paneMaxWidth < 600.dp
+                val stackBottomControls = paneMaxWidth < 760.dp
+                val isCompactPill = paneMaxWidth < 600.dp
                 val currentAsset = state.currentAsset
                 val decoded = state.currentPhoto
 
@@ -122,13 +128,22 @@ fun BoxScope.TabletMainScreen(
                             onSelectIndex = callbacks.onSelectIndex,
                             onOpenSingle = callbacks.onOpenSingleFromGrid,
                             onRequestRemoveFromTarget = callbacks.onRequestRemoveTargetCopy,
+                            onTogglePickForAsset = callbacks.onTogglePickFlagForAsset,
+                            onClearPickForAsset = callbacks.onClearPickFlagForAsset,
+                            onSetRatingForAsset = callbacks.onSetRatingForAsset,
+                            onCopyAssetToSelected = callbacks.onCopyAssetToSelected,
+                            onMoveAssetToSelected = callbacks.onMoveAssetToSelected,
+                            onShareAsset = callbacks.onShareRawForAsset,
+                            onTrashAsset = callbacks.onTrashAssetById,
                         )
                     }
 
                     ViewMode.SINGLE -> {
                         if (state.filteredAssets.isEmpty()) {
                             Box(
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(onClick = callbacks.onSingleCanvasTapInFit),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
@@ -152,6 +167,7 @@ fun BoxScope.TabletMainScreen(
                                         onNextPhoto = callbacks.onNextPhoto,
                                         onPreviousPhoto = callbacks.onPreviousPhoto,
                                         onSingleTapInFit = callbacks.onSingleCanvasTapInFit,
+                                        onUserInteraction = callbacks.onUserInteraction,
                                     )
                                 }
                             }
@@ -190,6 +206,61 @@ fun BoxScope.TabletMainScreen(
                                 )
                             }
 
+                            // Floating < / > navigation buttons (Desktop parity, mouse/stylus/touch accessible)
+                            val hasPrev = state.currentIndex > 0
+                            val hasNext = state.currentIndex + 1 < state.filteredAssets.size
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = state.filteredAssets.size > 1 && showBottomOverlays && hasPrev,
+                                enter = fadeIn(),
+                                exit = fadeOut(),
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .padding(start = if (state.showThumbCullingRail) 66.dp else 14.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(IrisColors.PillBg)
+                                        .border(1.dp, IrisColors.BorderSubtle, CircleShape)
+                                        .clickable(onClick = callbacks.onPreviousPhoto),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronLeft,
+                                        contentDescription = "Foto precedente",
+                                        tint = IrisColors.TextPrimary,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = state.filteredAssets.size > 1 && showBottomOverlays && hasNext,
+                                enter = fadeIn(),
+                                exit = fadeOut(),
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = if (state.showThumbCullingRail) 66.dp else 14.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(IrisColors.PillBg)
+                                        .border(1.dp, IrisColors.BorderSubtle, CircleShape)
+                                        .clickable(onClick = callbacks.onNextPhoto),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "Foto successiva",
+                                        tint = IrisColors.TextPrimary,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+
                             // Bottom overlays (ExifCullingPill + IrisZoomBar) — hidden in Quick Cull mode
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = !state.quickCullMode && showBottomOverlays && currentAsset != null,
@@ -204,7 +275,7 @@ fun BoxScope.TabletMainScreen(
                                 val assetNonNull = currentAsset
                                 if (assetNonNull != null) {
                                     val currentTargetStatus = state.targetStatusFor(assetNonNull.id)
-                                    if (isCompactWidth) {
+                                    if (stackBottomControls) {
                                         Column(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -215,7 +286,7 @@ fun BoxScope.TabletMainScreen(
                                                     asset = assetNonNull,
                                                     targetStatus = currentTargetStatus,
                                                     exif = decoded?.exif,
-                                                    compact = true,
+                                                    compact = isCompactPill,
                                                     onRatingTap = callbacks.onRatingTap,
                                                     onTogglePick = callbacks.onTogglePickFlag,
                                                     onTargetChipClick = { callbacks.onRequestRemoveTargetCopy(assetNonNull.id) },
@@ -227,9 +298,18 @@ fun BoxScope.TabletMainScreen(
                                                 maxZoom = canvasController.maxZoom,
                                                 isFitMode = canvasController.isFitMode,
                                                 showSlider = false,
-                                                onZoomChange = { canvasController.setZoomDirect(it) },
-                                                onStepZoom = { canvasController.stepZoom(it) },
-                                                onToggleFitOneToOne = { canvasController.toggleFitAndOneToOne() },
+                                                onZoomChange = {
+                                                    canvasController.setZoomDirect(it)
+                                                    callbacks.onUserInteraction()
+                                                },
+                                                onStepZoom = {
+                                                    canvasController.stepZoom(it)
+                                                    callbacks.onUserInteraction()
+                                                },
+                                                onToggleFitOneToOne = {
+                                                    canvasController.toggleFitAndOneToOne()
+                                                    callbacks.onUserInteraction()
+                                                },
                                             )
                                         }
                                     } else {
@@ -252,9 +332,18 @@ fun BoxScope.TabletMainScreen(
                                                 maxZoom = canvasController.maxZoom,
                                                 isFitMode = canvasController.isFitMode,
                                                 showSlider = paneMaxWidth >= 840.dp,
-                                                onZoomChange = { canvasController.setZoomDirect(it) },
-                                                onStepZoom = { canvasController.stepZoom(it) },
-                                                onToggleFitOneToOne = { canvasController.toggleFitAndOneToOne() },
+                                                onZoomChange = {
+                                                    canvasController.setZoomDirect(it)
+                                                    callbacks.onUserInteraction()
+                                                },
+                                                onStepZoom = {
+                                                    canvasController.stepZoom(it)
+                                                    callbacks.onUserInteraction()
+                                                },
+                                                onToggleFitOneToOne = {
+                                                    canvasController.toggleFitAndOneToOne()
+                                                    callbacks.onUserInteraction()
+                                                },
                                                 modifier = Modifier.align(Alignment.CenterEnd),
                                             )
                                         }
@@ -266,13 +355,33 @@ fun BoxScope.TabletMainScreen(
                 }
 
                 if (state.isScanning || state.isDecodingSlow || state.isBatchRunning) {
-                    CircularProgressIndicator(
-                        color = IrisColors.AccentYellow,
-                        strokeWidth = 2.5.dp,
+                    val statusLabel = when {
+                        state.isScanning -> "Scansione…"
+                        state.isBatchRunning -> "Elaborazione…"
+                        else -> "Decodifica…"
+                    }
+                    Row(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(36.dp),
-                    )
+                            .clip(CircleShape)
+                            .background(IrisColors.PillBg)
+                            .border(1.dp, IrisColors.BorderSubtle, CircleShape)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            color = IrisColors.AccentYellow,
+                            strokeWidth = 2.2.dp,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = statusLabel,
+                            color = IrisColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
             }
 
@@ -328,6 +437,49 @@ fun BoxScope.TabletMainScreen(
             showGridSizeSlider = showGridSizeSlider,
             callbacks = callbacks,
         )
+    }
+
+    // Top-edge reveal zone for mouse hover / touch when TopAppBar is auto-hidden in fullscreen
+    if (state.isFullscreen && !showTopBar) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(16.dp)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.type == PointerEventType.Enter ||
+                                event.type == PointerEventType.Move ||
+                                event.type == PointerEventType.Press
+                            ) {
+                                callbacks.onUserInteraction()
+                            }
+                        }
+                    }
+                },
+        )
+        if (state.viewMode == ViewMode.GRID) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 6.dp)
+                    .clip(CircleShape)
+                    .background(IrisColors.PillBg)
+                    .border(1.dp, IrisColors.BorderSubtle, CircleShape)
+                    .clickable(onClick = callbacks.onUserInteraction)
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Mostra barra superiore",
+                    tint = IrisColors.TextSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
     }
 }
 
@@ -403,10 +555,15 @@ private fun TabletTopAppBarOverlay(
                 }
             }
 
-            if (asset != null) {
+            val titleText = when {
+                asset != null -> asset.rawRef?.name ?: asset.jpgRef?.name ?: asset.stem
+                state.allAssets.isNotEmpty() -> "Nessuna foto per il filtro"
+                else -> null
+            }
+            if (titleText != null) {
                 Text(
-                    text = asset.rawRef?.name ?: asset.jpgRef?.name ?: asset.stem,
-                    color = IrisColors.TextPrimary,
+                    text = titleText,
+                    color = if (asset != null) IrisColors.TextPrimary else IrisColors.TextSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -551,6 +708,7 @@ private fun TabletTopAppBarOverlay(
                 filterMode = state.filterMode,
                 counts = state.filterCounts,
                 onSelectFilter = callbacks.onFilterModeChange,
+                compact = false,
             )
 
             SelectedActionsMenuButton(
@@ -617,6 +775,10 @@ private fun TabletTopAppBarOverlay(
                 onSetCheckUpdatesOnStartup = callbacks.onSetCheckUpdatesOnStartup,
                 onCheckForUpdates = callbacks.onCheckForUpdates,
                 onOpenDialog = callbacks.onOpenDialog,
+                viewMode = state.viewMode,
+                showTabletGridSizeOption = !showGridSizeSlider,
+                gridThumbSizeDp = state.gridThumbSizeDp,
+                onSetGridThumbSize = callbacks.onSetGridThumbSize,
             )
         }
     }

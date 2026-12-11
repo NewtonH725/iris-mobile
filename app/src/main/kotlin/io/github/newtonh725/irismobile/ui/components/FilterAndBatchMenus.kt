@@ -1,5 +1,8 @@
 package io.github.newtonh725.irismobile.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
@@ -43,7 +47,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,18 +75,59 @@ fun FilterMenuButton(
     filterMode: FilterMode,
     counts: FilterCounts,
     onSelectFilter: (FilterMode) -> Unit,
+    compact: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val isActive = filterMode != FilterMode.ALL
+    val items = listOf(
+        FilterMode.ALL to "Tutte",
+        FilterMode.PICKED_ONLY to "Solo Picked",
+        FilterMode.HIDE_REJECTED to "Nascondi Scartate",
+        FilterMode.MIN_RATING_1 to "★ ≥ 1",
+        FilterMode.MIN_RATING_3 to "★ ≥ 3",
+        FilterMode.RATING_5 to "★ = 5",
+    )
+    val activeLabel = items.firstOrNull { it.first == filterMode }?.second ?: "Tutte"
 
     Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(
-                painter = painterResource(R.drawable.ic_funnel_symbolic),
-                contentDescription = "Filtra foto",
-                tint = if (isActive) IrisColors.AccentYellow else IrisColors.TextPrimary,
-                modifier = Modifier.size(20.dp),
-            )
+        if (compact) {
+            IconButton(onClick = { expanded = true }) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_funnel_symbolic),
+                    contentDescription = "Filtra foto",
+                    tint = if (isActive) IrisColors.AccentYellow else IrisColors.TextPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (isActive) IrisColors.AccentYellow.copy(alpha = 0.16f) else IrisColors.PillBg)
+                    .border(
+                        1.dp,
+                        if (isActive) IrisColors.AccentYellow else IrisColors.BorderSubtle,
+                        CircleShape,
+                    )
+                    .clickable { expanded = true }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_funnel_symbolic),
+                    contentDescription = "Filtra foto",
+                    tint = if (isActive) IrisColors.AccentYellow else IrisColors.TextPrimary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = activeLabel,
+                    color = if (isActive) IrisColors.AccentYellow else IrisColors.TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
         }
 
         DropdownMenu(
@@ -88,14 +135,6 @@ fun FilterMenuButton(
             onDismissRequest = { expanded = false },
             containerColor = IrisColors.SurfaceCard,
         ) {
-            val items = listOf(
-                FilterMode.ALL to "Tutte",
-                FilterMode.PICKED_ONLY to "Solo Picked",
-                FilterMode.HIDE_REJECTED to "Nascondi Scartate",
-                FilterMode.MIN_RATING_1 to "★ ≥ 1",
-                FilterMode.MIN_RATING_3 to "★ ≥ 3",
-                FilterMode.RATING_5 to "★ = 5",
-            )
             for ((mode, label) in items) {
                 val count = counts.countFor(mode)
                 DropdownMenuItem(
@@ -324,10 +363,16 @@ fun OverflowMenuButton(
     filmstripOpen: Boolean = false,
     viewMode: ViewMode = ViewMode.SINGLE,
     phoneGridColumns: Int = 3,
+    showExifOption: Boolean = false,
+    showExifPanel: Boolean = false,
+    showTabletGridSizeOption: Boolean = false,
+    gridThumbSizeDp: Int = 210,
     onToggleAutoAdvance: () -> Unit = {},
     onToggleFullscreen: () -> Unit = {},
     onToggleFilmstrip: () -> Unit = {},
     onSetPhoneGridColumns: (Int) -> Unit = {},
+    onToggleExifPanel: () -> Unit = {},
+    onSetGridThumbSize: (Int) -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -358,6 +403,26 @@ fun OverflowMenuButton(
                     enabled = false,
                 )
                 HorizontalDivider(color = IrisColors.BorderSubtle)
+            } else if (showTabletGridSizeOption && viewMode == ViewMode.GRID) {
+                for ((label, sizeDp) in listOf(
+                    "Griglia: Miniature piccole" to 160,
+                    "Griglia: Miniature medie" to 210,
+                    "Griglia: Miniature grandi" to 280,
+                )) {
+                    DropdownMenuItem(
+                        text = { Text(label, color = IrisColors.TextPrimary) },
+                        trailingIcon = {
+                            if (kotlin.math.abs(gridThumbSizeDp - sizeDp) <= 20) {
+                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
+                            }
+                        },
+                        onClick = {
+                            expanded = false
+                            onSetGridThumbSize(sizeDp)
+                        },
+                    )
+                }
+                HorizontalDivider(color = IrisColors.BorderSubtle)
             }
 
             if (isPhone) {
@@ -371,9 +436,31 @@ fun OverflowMenuButton(
                         )
                     },
                     onClick = {
+                        expanded = false
                         onToggleAutoAdvance()
                     },
                 )
+                if (showExifOption && !quickCullMode) {
+                    DropdownMenuItem(
+                        text = { Text("Informazioni EXIF & Istogramma", color = IrisColors.TextPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = if (showExifPanel) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                            )
+                        },
+                        trailingIcon = {
+                            if (showExifPanel) {
+                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
+                            }
+                        },
+                        onClick = {
+                            expanded = false
+                            onToggleExifPanel()
+                        },
+                    )
+                }
                 if (viewMode == ViewMode.SINGLE && !quickCullMode) {
                     DropdownMenuItem(
                         text = { Text("Filmstrip", color = IrisColors.TextPrimary) },
@@ -420,6 +507,26 @@ fun OverflowMenuButton(
                             },
                         )
                     }
+                }
+                HorizontalDivider(color = IrisColors.BorderSubtle)
+            } else if (showTabletGridSizeOption && viewMode == ViewMode.GRID) {
+                for ((label, sizeDp) in listOf(
+                    "Griglia: Miniature piccole" to 160,
+                    "Griglia: Miniature medie" to 210,
+                    "Griglia: Miniature grandi" to 280,
+                )) {
+                    DropdownMenuItem(
+                        text = { Text(label, color = IrisColors.TextPrimary) },
+                        trailingIcon = {
+                            if (kotlin.math.abs(gridThumbSizeDp - sizeDp) <= 20) {
+                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
+                            }
+                        },
+                        onClick = {
+                            expanded = false
+                            onSetGridThumbSize(sizeDp)
+                        },
+                    )
                 }
                 HorizontalDivider(color = IrisColors.BorderSubtle)
             }
@@ -518,6 +625,7 @@ fun OverflowMenuButton(
                     )
                 },
                 onClick = {
+                    expanded = false
                     onSetAutoHideTopBarFullscreen(!autoHideTopBarFullscreen)
                 },
             )
@@ -536,6 +644,7 @@ fun OverflowMenuButton(
                     )
                 },
                 onClick = {
+                    expanded = false
                     onSetShowThumbCullingRail(!showThumbCullingRail)
                 },
             )
@@ -563,6 +672,7 @@ fun OverflowMenuButton(
                     )
                 },
                 onClick = {
+                    expanded = false
                     onSetCheckUpdatesOnStartup(!checkUpdatesOnStartup)
                 },
             )

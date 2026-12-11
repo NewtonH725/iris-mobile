@@ -63,6 +63,8 @@ fun IrisZoomBar(
     } else {
         "${(currentZoom * 100f).roundToInt()}%"
     }
+    val canZoomOut = !isFitMode
+    val canZoomIn = currentZoom < safeMax * 0.999f
 
     Row(
         modifier = modifier
@@ -75,12 +77,13 @@ fun IrisZoomBar(
     ) {
         IconButton(
             onClick = { onStepZoom(1f / 1.25f) },
+            enabled = canZoomOut,
             modifier = Modifier.size(32.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.Remove,
                 contentDescription = "Riduci zoom",
-                tint = IrisColors.TextPrimary,
+                tint = if (canZoomOut) IrisColors.TextPrimary else IrisColors.TextSecondary.copy(alpha = 0.35f),
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -105,12 +108,13 @@ fun IrisZoomBar(
 
         IconButton(
             onClick = { onStepZoom(1.25f) },
+            enabled = canZoomIn,
             modifier = Modifier.size(32.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.Add,
                 contentDescription = "Aumenta zoom",
-                tint = IrisColors.TextPrimary,
+                tint = if (canZoomIn) IrisColors.TextPrimary else IrisColors.TextSecondary.copy(alpha = 0.35f),
                 modifier = Modifier.size(18.dp),
             )
         }

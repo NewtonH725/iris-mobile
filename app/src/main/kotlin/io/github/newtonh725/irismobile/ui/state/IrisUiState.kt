@@ -164,8 +164,14 @@ data class IrisUiState(
     val isDownloadingUpdate: Boolean = false,
     val updateDownloadProgress: Float = 0f,
     val updateDownloadingVersion: String = "",
+    val updateStatusText: String = "Download e verifica SHA-256 in corso…",
     val needsInstallPackagesPermission: Boolean = false,
 ) {
+    val anyDialogOpen: Boolean
+        get() = activeDialog != ActiveDialog.NONE ||
+            availableUpdate != null ||
+            isDownloadingUpdate ||
+            needsInstallPackagesPermission
     val currentAsset: PhotoAsset?
         get() = filteredAssets.getOrNull(currentIndex)
 

@@ -26,8 +26,22 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FileCopy
+import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,10 +87,17 @@ fun IrisGridView(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     fixedColumns: Int? = null,
+    onTogglePickForAsset: ((Long, PickFlag) -> Unit)? = null,
+    onClearPickForAsset: ((Long) -> Unit)? = null,
+    onSetRatingForAsset: ((Long, Int) -> Unit)? = null,
+    onCopyAssetToSelected: ((Long) -> Unit)? = null,
+    onMoveAssetToSelected: ((Long) -> Unit)? = null,
+    onShareAsset: ((Long) -> Unit)? = null,
+    onTrashAsset: ((Long) -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
 
-    LaunchedEffect(selectedIndex) {
+    LaunchedEffect(selectedIndex, assets.size, assets.firstOrNull()?.id) {
         if (selectedIndex in assets.indices) {
             val visible = gridState.layoutInfo.visibleItemsInfo.any { it.index == selectedIndex }
             if (!visible) {
@@ -136,6 +157,13 @@ fun IrisGridView(
                 onClick = { onSelectIndex(index) },
                 onDoubleClick = { onOpenSingle(index) },
                 onBadgeRemoveTargetClick = { onRequestRemoveFromTarget(asset.id) },
+                onTogglePick = onTogglePickForAsset?.let { cb -> { flag -> onSelectIndex(index); cb(asset.id, flag) } },
+                onClearPick = onClearPickForAsset?.let { cb -> { onSelectIndex(index); cb(asset.id) } },
+                onSetRating = onSetRatingForAsset?.let { cb -> { r -> onSelectIndex(index); cb(asset.id, r) } },
+                onCopyToSelected = onCopyAssetToSelected?.let { cb -> { onSelectIndex(index); cb(asset.id) } },
+                onMoveToSelected = onMoveAssetToSelected?.let { cb -> { onSelectIndex(index); cb(asset.id) } },
+                onShare = onShareAsset?.let { cb -> { onSelectIndex(index); cb(asset.id) } },
+                onTrash = onTrashAsset?.let { cb -> { onSelectIndex(index); cb(asset.id) } },
             )
         }
     }
@@ -154,10 +182,18 @@ private fun IrisGridCard(
     onClick: () -> Unit,
     onDoubleClick: () -> Unit,
     onBadgeRemoveTargetClick: () -> Unit,
+    onTogglePick: ((PickFlag) -> Unit)?,
+    onClearPick: (() -> Unit)?,
+    onSetRating: ((Int) -> Unit)?,
+    onCopyToSelected: (() -> Unit)?,
+    onMoveToSelected: (() -> Unit)?,
+    onShare: (() -> Unit)?,
+    onTrash: (() -> Unit)?,
 ) {
     var thumbBitmap by remember(asset.id) {
         mutableStateOf(getCachedThumbnail(asset.id, THUMB_DECODE_EDGE))
     }
+    var contextMenuExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(asset.id) {
         if (thumbBitmap == null) {
@@ -181,35 +217,40 @@ private fun IrisGridCard(
         Modifier
     }
 
-    Column(
-        modifier = outerModifier
-            .clip(RoundedCornerShape(cardRadius))
-            .background(IrisColors.SurfaceCard)
-            .border(if (compact) 1.5.dp else 2.dp, statusBorderColor, RoundedCornerShape(cardRadius))
-            .combinedClickable(
-                onClick = onClick,
-                onDoubleClick = onDoubleClick,
-            ),
-    ) {
-        Box(
+    Box(modifier = outerModifier) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(4f / 3f)
-                .background(IrisColors.CanvasBg),
-            contentAlignment = Alignment.Center,
+                .clip(RoundedCornerShape(cardRadius))
+                .background(IrisColors.SurfaceCard)
+                .border(if (compact) 1.5.dp else 2.dp, statusBorderColor, RoundedCornerShape(cardRadius))
+                .combinedClickable(
+                    onClick = onClick,
+                    onDoubleClick = onDoubleClick,
+                    onLongClick = {
+                        onClick()
+                        contextMenuExpanded = true
+                    },
+                ),
         ) {
-            val bmp = thumbBitmap
-            if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
-                val imgBmp = remember(bmp) { bmp.asImageBitmap() }
-                Image(
-                    bitmap = imgBmp,
-                    contentDescription = asset.stem,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(if (isRejected) IrisColors.RejectedAlpha else 1f),
-                )
-            } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(4f / 3f)
+                    .background(IrisColors.CanvasBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                val bmp = thumbBitmap
+                if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+                    val imgBmp = remember(bmp) { bmp.asImageBitmap() }
+                    Image(
+                        bitmap = imgBmp,
+                        contentDescription = asset.stem,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(if (isRejected) IrisColors.RejectedAlpha else 1f),
+                    )
+                } else {
                 Icon(
                     imageVector = Icons.Rounded.PhotoCamera,
                     contentDescription = null,
@@ -331,6 +372,140 @@ private fun IrisGridCard(
                         fontSize = if (compact) 9.sp else 10.sp,
                     )
                 }
+            }
+        }
+        }
+
+        DropdownMenu(
+            expanded = contextMenuExpanded,
+            onDismissRequest = { contextMenuExpanded = false },
+            containerColor = IrisColors.SurfaceCard,
+        ) {
+            DropdownMenuItem(
+                text = { Text("Apri vista singola", color = IrisColors.TextPrimary) },
+                leadingIcon = { Icon(Icons.Rounded.Photo, null, tint = IrisColors.TextSecondary) },
+                onClick = {
+                    contextMenuExpanded = false
+                    onDoubleClick()
+                },
+            )
+            if (onTogglePick != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (asset.culling.pick == PickFlag.PICKED) "Rimuovi Pick (P)" else "Pick (P)",
+                            color = IrisColors.PickedGreen,
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.Check, null, tint = IrisColors.PickedGreen) },
+                    onClick = {
+                        contextMenuExpanded = false
+                        onTogglePick(PickFlag.PICKED)
+                    },
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (asset.culling.pick == PickFlag.REJECTED) "Rimuovi Scartata (X)" else "Scarta (X)",
+                            color = IrisColors.RejectedRed,
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.Close, null, tint = IrisColors.RejectedRed) },
+                    onClick = {
+                        contextMenuExpanded = false
+                        onTogglePick(PickFlag.REJECTED)
+                    },
+                )
+            }
+            if (onClearPick != null && asset.culling.pick != PickFlag.NONE) {
+                DropdownMenuItem(
+                    text = { Text("Rimuovi flag (U)", color = IrisColors.TextPrimary) },
+                    leadingIcon = { Icon(Icons.Rounded.RemoveCircleOutline, null, tint = IrisColors.TextSecondary) },
+                    onClick = {
+                        contextMenuExpanded = false
+                        onClearPick()
+                    },
+                )
+            }
+            if (onSetRating != null) {
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            for (star in 1..5) {
+                                val filled = star <= asset.culling.rating
+                                Icon(
+                                    imageVector = if (filled) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = "$star stelle",
+                                    tint = if (filled) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clickable {
+                                            contextMenuExpanded = false
+                                            onSetRating(star)
+                                        },
+                                )
+                            }
+                        }
+                    },
+                    onClick = {
+                        contextMenuExpanded = false
+                        onSetRating(0)
+                    },
+                )
+            }
+            HorizontalDivider(color = IrisColors.BorderSubtle)
+            if (onCopyToSelected != null) {
+                DropdownMenuItem(
+                    text = { Text("Copia in Selezionate (Shift+C)", color = IrisColors.TextPrimary) },
+                    leadingIcon = { Icon(Icons.Rounded.FileCopy, null, tint = IrisColors.TextSecondary) },
+                    onClick = {
+                        contextMenuExpanded = false
+                        onCopyToSelected()
+                    },
+                )
+            }
+            if (onMoveToSelected != null) {
+                DropdownMenuItem(
+                    text = { Text("Sposta in Selezionate (Shift+M)", color = IrisColors.TextPrimary) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, tint = IrisColors.TextSecondary) },
+                    onClick = {
+                        contextMenuExpanded = false
+                        onMoveToSelected()
+                    },
+                )
+            }
+            if (targetStatus.isBackedUp) {
+                DropdownMenuItem(
+                    text = { Text("Rimuovi copia da Target (Shift+Canc)", color = IrisColors.RejectedRed) },
+                    leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null, tint = IrisColors.RejectedRed) },
+                    onClick = {
+                        contextMenuExpanded = false
+                        onBadgeRemoveTargetClick()
+                    },
+                )
+            }
+            if (onShare != null) {
+                DropdownMenuItem(
+                    text = { Text("Apri / Condividi RAW", color = IrisColors.TextPrimary) },
+                    leadingIcon = { Icon(Icons.Rounded.Share, null, tint = IrisColors.TextSecondary) },
+                    onClick = {
+                        contextMenuExpanded = false
+                        onShare()
+                    },
+                )
+            }
+            if (onTrash != null) {
+                DropdownMenuItem(
+                    text = { Text("Sposta nel cestino (Canc)", color = IrisColors.RejectedRed) },
+                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = IrisColors.RejectedRed) },
+                    onClick = {
+                        contextMenuExpanded = false
+                        onTrash()
+                    },
+                )
             }
         }
     }

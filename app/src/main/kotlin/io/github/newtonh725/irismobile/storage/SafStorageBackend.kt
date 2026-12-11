@@ -29,9 +29,13 @@ class SafStorageBackend(private val context: Context) {
         }
     }
 
-    fun listTreeEntries(treeUri: Uri): List<PhotoFileEntry> {
+    fun listTreeEntries(
+        treeUri: Uri,
+        recursive: Boolean = false,
+        excludedDocId: String? = null,
+        excludedSubDirName: String? = null,
+    ): List<PhotoFileEntry> {
         val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return emptyList()
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -41,33 +45,58 @@ class SafStorageBackend(private val context: Context) {
         )
 
         val entries = ArrayList<PhotoFileEntry>()
-        runCatching {
-            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-                val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+        val stack = ArrayDeque<Pair<String, String>>()
+        val visitedDocIds = HashSet<String>()
+        stack.addLast(treeDocId to "")
 
-                while (cursor.moveToNext()) {
-                    runCatching {
-                        val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
-                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) return@runCatching
+        while (stack.isNotEmpty()) {
+            val (currentDocId, relParent) = stack.removeLast()
+            if (!visitedDocIds.add(currentDocId)) continue
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, currentDocId)
 
-                        val docId = if (idIdx >= 0) cursor.getString(idIdx) else null
-                        val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
-                        if (docId.isNullOrBlank() || name.isNullOrBlank() || name.startsWith('.')) return@runCatching
+            runCatching {
+                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                    val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
 
-                        val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
-                        val modifiedMs = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
-                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    while (cursor.moveToNext()) {
+                        runCatching {
+                            val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
+                            val docId = if (idIdx >= 0) cursor.getString(idIdx) else null
+                            val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                            if (docId.isNullOrBlank() || name.isNullOrBlank() || name.startsWith('.')) {
+                                return@runCatching
+                            }
 
-                        entries += SimplePhotoFileEntry(
-                            name = name,
-                            uriOrPath = docUri.toString(),
-                            sizeBytes = size,
-                            modifiedTsSeconds = modifiedMs / 1000L,
-                        )
+                            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                if (!recursive) return@runCatching
+                                if (excludedDocId != null && docId == excludedDocId && docId != treeDocId) {
+                                    return@runCatching
+                                }
+                                if (relParent.isEmpty() && excludedSubDirName != null && name == excludedSubDirName) {
+                                    return@runCatching
+                                }
+                                val nextRel = if (relParent.isEmpty()) name else "$relParent/$name"
+                                subDirCache["$treeUri//$nextRel"] = docId to DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                                stack.addLast(docId to nextRel)
+                                return@runCatching
+                            }
+
+                            val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                            val modifiedMs = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
+                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+
+                            entries += SimplePhotoFileEntry(
+                                name = name,
+                                uriOrPath = docUri.toString(),
+                                sizeBytes = size,
+                                modifiedTsSeconds = modifiedMs / 1000L,
+                                relativeParent = relParent,
+                            )
+                        }
                     }
                 }
             }
@@ -135,19 +164,17 @@ class SafStorageBackend(private val context: Context) {
         fileName: String,
         mimeType: String,
         content: String,
-    ): Uri? = runCatching {
-        val targetUri = existingUri ?: run {
-            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
-            val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
-            DocumentsContract.createDocument(context.contentResolver, parentUri, mimeType, fileName)
-        } ?: return null
-
-        context.contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
-            out.write(content.toByteArray(Charsets.UTF_8))
-            out.flush()
-        } ?: return null
-        targetUri
-    }.getOrNull()
+    ): Uri? {
+        val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
+        return writeOrCreateDocumentInParent(
+            treeUri = treeUri,
+            parentDocId = treeDocId,
+            existingUri = existingUri,
+            fileName = fileName,
+            mimeType = mimeType,
+            content = content,
+        )
+    }
 
     fun resolveTreeDisplayName(treeUri: Uri): String {
         val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
@@ -232,6 +259,59 @@ class SafStorageBackend(private val context: Context) {
         return (createdDocId to created).also { subDirCache[cacheKey] = it }
     }
 
+    fun resolveSubdirPath(
+        treeUri: Uri,
+        relativeParent: String,
+        createIfMissing: Boolean = false,
+    ): Pair<String, Uri>? {
+        val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
+        val normalized = relativeParent.replace('\\', '/').trim('/')
+        if (normalized.isEmpty()) {
+            return rootDocId to DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+        }
+        val fullKey = "$treeUri//$normalized"
+        subDirCache[fullKey]?.let { return it }
+
+        var currentDocId = rootDocId
+        var currentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+        val builtPath = StringBuilder()
+        for (segment in normalized.split('/')) {
+            if (segment.isBlank()) continue
+            if (builtPath.isNotEmpty()) builtPath.append('/')
+            builtPath.append(segment)
+            val stepKey = "$treeUri//$builtPath"
+            val cached = subDirCache[stepKey]
+            if (cached != null) {
+                currentDocId = cached.first
+                currentUri = cached.second
+                continue
+            }
+            val existing = listDirectoryChildren(treeUri, currentDocId)
+                .firstOrNull { it.isDirectory && it.name == segment }
+            if (existing != null) {
+                currentDocId = existing.documentId
+                currentUri = existing.uri
+                subDirCache[stepKey] = currentDocId to currentUri
+            } else if (createIfMissing) {
+                val created = runCatching {
+                    DocumentsContract.createDocument(
+                        context.contentResolver,
+                        currentUri,
+                        DocumentsContract.Document.MIME_TYPE_DIR,
+                        segment,
+                    )
+                }.getOrNull() ?: return null
+                val createdDocId = runCatching { DocumentsContract.getDocumentId(created) }.getOrNull() ?: return null
+                currentDocId = createdDocId
+                currentUri = created
+                subDirCache[stepKey] = currentDocId to currentUri
+            } else {
+                return null
+            }
+        }
+        return currentDocId to currentUri
+    }
+
     fun writeOrCreateDocumentInParent(
         treeUri: Uri,
         parentDocId: String,
@@ -241,8 +321,14 @@ class SafStorageBackend(private val context: Context) {
         content: String,
     ): Uri? = runCatching {
         val targetUri = existingUri ?: run {
-            val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
-            DocumentsContract.createDocument(context.contentResolver, parentUri, mimeType, fileName)
+            val existingChild = listDirectoryChildren(treeUri, parentDocId)
+                .firstOrNull { !it.isDirectory && it.name.equals(fileName, ignoreCase = true) }
+            if (existingChild != null) {
+                existingChild.uri
+            } else {
+                val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+                DocumentsContract.createDocument(context.contentResolver, parentUri, mimeType, fileName)
+            }
         } ?: return null
 
         context.contentResolver.openOutputStream(targetUri, "wt")?.use { out ->

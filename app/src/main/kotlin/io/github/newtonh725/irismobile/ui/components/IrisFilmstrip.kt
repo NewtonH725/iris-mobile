@@ -137,22 +137,28 @@ private fun FilmstripCard(
     }
 
     val isRejected = asset.culling.pick == PickFlag.REJECTED
-    val borderColor = when {
-        active -> IrisColors.AccentYellow
+    val statusBorderColor = when {
         asset.culling.pick == PickFlag.REJECTED -> IrisColors.RejectedRed
         asset.culling.pick == PickFlag.PICKED || targetStatus.isBackedUp -> IrisColors.PickedGreen
         else -> IrisColors.BorderSubtle
     }
+    val outerModifier = if (active) {
+        Modifier
+            .border(2.dp, IrisColors.AccentYellow, RoundedCornerShape(10.dp))
+            .padding(2.dp)
+    } else {
+        Modifier
+    }
 
     Box(
-        modifier = Modifier
+        modifier = outerModifier
             .size(
                 width = if (compact) 76.dp else 116.dp,
                 height = if (compact) 56.dp else 86.dp,
             )
             .clip(RoundedCornerShape(8.dp))
-            .background(IrisColors.SurfaceCard)
-            .border(if (active) 2.5.dp else 1.5.dp, borderColor, RoundedCornerShape(8.dp))
+            .background(IrisColors.CanvasBg)
+            .border(1.5.dp, statusBorderColor, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -162,7 +168,7 @@ private fun FilmstripCard(
             Image(
                 bitmap = img,
                 contentDescription = asset.stem,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
                     .alpha(if (isRejected) IrisColors.RejectedAlpha else 1f),
@@ -237,8 +243,8 @@ private fun FilmstripCard(
         if (asset.culling.rating > 0) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(4.dp)
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 3.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(Color(0xB8121212))
                     .padding(horizontal = 4.dp, vertical = 1.dp),

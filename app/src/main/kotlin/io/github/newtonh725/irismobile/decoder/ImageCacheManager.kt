@@ -5,15 +5,21 @@ import android.util.LruCache
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -22,8 +28,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Dual dynamic-budget LRU cache + multi-thread predictive prefetcher:
- * - Full preview LRU: ~30% of app heap (`maxMemory()`), capped at 512 MB.
- * - Thumbnail LRU: ~10% of app heap, capped at 96 MB.
+ * - Full preview LRU: 25% of app heap (`maxMemory()`), clamped `[48 MB, 256 MB]`.
+ * - Thumbnail LRU: 10% of app heap, clamped `[16 MB, 64 MB]`.
  * - Epoch cancellation: every photo switch increments [requestEpoch] and cancels stale work.
  * - Predictive prefetch order for index `N`: `N+1 (100)`, `N+2 (80)`, `N+3 (60)`, `N-1 (50)`, `N-2 (30)`.
  * - Anti-flicker spinner threshold: [isDecodingSlow] turns true only after 120 ms.
@@ -47,7 +53,7 @@ class ImageCacheManager(
     @Volatile
     private var extendedMetadataEnabled: Boolean = false
     private val inFlightMutex = Mutex()
-    private val inFlightFullIds = HashSet<Long>()
+    private val inFlightFullJobs = HashMap<Long, CompletableDeferred<DecodedPhoto?>>()
 
     private val fullCache: LruCache<Long, DecodedPhoto>
     private val thumbCache: LruCache<String, Bitmap>
@@ -57,6 +63,9 @@ class ImageCacheManager(
 
     private val _isDecodingSlow = MutableStateFlow(false)
     val isDecodingSlow: StateFlow<Boolean> = _isDecodingSlow.asStateFlow()
+
+    private val _decodeErrors = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val decodeErrors: SharedFlow<String> = _decodeErrors.asSharedFlow()
 
     init {
         val maxHeapBytes = Runtime.getRuntime().maxMemory().coerceAtLeast(128L * 1024 * 1024)
@@ -95,21 +104,22 @@ class ImageCacheManager(
         val key = thumbKey(asset.id, maxEdge)
         thumbCache.get(key)?.let { return it }
 
-        fullCache.get(asset.id)?.let { cachedFull ->
-            if (!cachedFull.bitmap.isRecycled && cachedFull.bitmap.width > 0 && cachedFull.bitmap.height > 0) {
-                val scaled = scaleBitmapInMemory(cachedFull.bitmap, maxEdge)
-                if (scaled != null) {
-                    thumbCache.put(key, scaled)
-                    return scaled
-                }
-            }
-        }
-
         return withContext(thumbDispatcher) {
             thumbCache.get(key)?.let { return@withContext it }
+
+            fullCache.get(asset.id)?.let { cachedFull ->
+                if (!cachedFull.bitmap.isRecycled && cachedFull.bitmap.width > 0 && cachedFull.bitmap.height > 0) {
+                    val scaled = scaleBitmapInMemory(cachedFull.bitmap, maxEdge)
+                    if (scaled != null) {
+                        putThumbSafely(key, scaled)
+                        return@withContext scaled
+                    }
+                }
+            }
+
             try {
                 val decoded = decoder.decodeThumbnail(asset, maxEdge) ?: return@withContext null
-                thumbCache.put(key, decoded)
+                putThumbSafely(key, decoded)
                 decoded
             } catch (ce: CancellationException) {
                 throw ce
@@ -173,6 +183,9 @@ class ImageCacheManager(
                     if (extendedMetadataEnabled && !decoded.isExtendedMetadataReady) {
                         scheduleExtendedMetadata(target, decoded, epoch)
                     }
+                } else {
+                    _currentPhoto.value = null
+                    _decodeErrors.tryEmit("Errore decodifica ${target.stem}")
                 }
                 schedulePrefetch(assets, index, epoch)
             }
@@ -185,7 +198,7 @@ class ImageCacheManager(
             if (requestEpoch.get() != epoch) return@launch
             val enriched = decoder.populateHistogramAndExtendedExif(asset, decoded)
             if (requestEpoch.get() == epoch) {
-                fullCache.put(asset.id, enriched)
+                putFullSafely(asset.id, enriched)
                 if (_currentPhoto.value?.assetId == asset.id) {
                     _currentPhoto.value = enriched
                 }
@@ -201,21 +214,25 @@ class ImageCacheManager(
                 val targetIndex = index + spec.offset
                 assets.getOrNull(targetIndex)
             }
+            .distinctBy { it.id }
             .filter { fullCache.get(it.id) == null }
 
         if (targets.isEmpty()) return
 
         activePrefetchJob = scope.launch(fullDispatcher) {
             delay(PREFETCH_DEBOUNCE_MS)
-            for (asset in targets) {
-                if (requestEpoch.get() != epoch) break
-                if (fullCache.get(asset.id) != null) continue
-                decodeAndCacheFull(
-                    asset = asset,
-                    includeExtended = false,
-                    isCancelled = { requestEpoch.get() != epoch },
-                )
-            }
+            if (requestEpoch.get() != epoch) return@launch
+            targets.map { asset ->
+                async(fullDispatcher) {
+                    if (requestEpoch.get() != epoch) return@async
+                    if (fullCache.get(asset.id) != null) return@async
+                    decodeAndCacheFull(
+                        asset = asset,
+                        includeExtended = false,
+                        isCancelled = { requestEpoch.get() != epoch },
+                    )
+                }
+            }.awaitAll()
         }
     }
 
@@ -226,43 +243,75 @@ class ImageCacheManager(
     ): DecodedPhoto? {
         if (isCancelled()) return null
         fullCache.get(asset.id)?.let { return it }
-        val acquired = inFlightMutex.withLock {
-            if (asset.id in inFlightFullIds) {
-                false
+
+        var existingInFlight: CompletableDeferred<DecodedPhoto?>? = null
+        var ownDeferred: CompletableDeferred<DecodedPhoto?>? = null
+        inFlightMutex.withLock {
+            val existing = inFlightFullJobs[asset.id]
+            if (existing != null) {
+                existingInFlight = existing
             } else {
-                inFlightFullIds.add(asset.id)
-                true
+                val created = CompletableDeferred<DecodedPhoto?>()
+                inFlightFullJobs[asset.id] = created
+                ownDeferred = created
             }
         }
-        if (!acquired) {
-            delay(40)
+
+        if (existingInFlight != null) {
+            val joined = runCatching { existingInFlight.await() }.getOrNull()
+            if (joined != null && !joined.bitmap.isRecycled) {
+                return joined
+            }
+            if (isCancelled()) return null
             return fullCache.get(asset.id)
         }
 
+        val deferred = ownDeferred ?: return null
         return try {
-            fullCache.get(asset.id)
+            val result = fullCache.get(asset.id)
                 ?: decoder.decodeFull(
                     asset = asset,
                     includeHistogramAndRawExif = includeExtended,
                     isCancelled = isCancelled,
                 )?.also { decoded ->
                     if (!isCancelled()) {
-                        fullCache.put(asset.id, decoded)
+                        putFullSafely(asset.id, decoded)
                     }
                 }
+            deferred.complete(result)
+            result
         } catch (ce: CancellationException) {
+            deferred.complete(null)
             throw ce
         } catch (_: OutOfMemoryError) {
             thumbCache.evictAll()
             fullCache.trimToSize(fullCache.maxSize() / 2)
             System.gc()
+            deferred.complete(null)
             null
         } catch (_: Throwable) {
+            deferred.complete(null)
             null
         } finally {
             inFlightMutex.withLock {
-                inFlightFullIds.remove(asset.id)
+                if (inFlightFullJobs[asset.id] === deferred) {
+                    inFlightFullJobs.remove(asset.id)
+                }
             }
+        }
+    }
+
+    private fun putFullSafely(assetId: Long, decoded: DecodedPhoto) {
+        val sizeKb = (decoded.bitmap.allocationByteCount / 1024).coerceAtLeast(1)
+        if (sizeKb <= fullCache.maxSize()) {
+            fullCache.put(assetId, decoded)
+        }
+    }
+
+    private fun putThumbSafely(key: String, bitmap: Bitmap) {
+        val sizeKb = (bitmap.allocationByteCount / 1024).coerceAtLeast(1)
+        if (sizeKb <= thumbCache.maxSize()) {
+            thumbCache.put(key, bitmap)
         }
     }
 

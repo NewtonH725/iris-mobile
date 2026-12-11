@@ -7,6 +7,7 @@ package io.github.newtonh725.irismobile.core.culling
 public class UndoManager(
     public val maxSize: Int = 30,
 ) {
+    private val lock = Any()
     private val stack = ArrayDeque<UndoAction>()
 
     init {
@@ -14,23 +15,25 @@ public class UndoManager(
     }
 
     public val size: Int
-        get() = stack.size
+        get() = synchronized(lock) { stack.size }
 
     public val canUndo: Boolean
-        get() = stack.isNotEmpty()
+        get() = synchronized(lock) { stack.isNotEmpty() }
 
     public fun push(action: UndoAction) {
-        while (stack.size >= maxSize) {
-            stack.removeFirst()
+        synchronized(lock) {
+            while (stack.size >= maxSize) {
+                stack.removeFirst()
+            }
+            stack.addLast(action)
         }
-        stack.addLast(action)
     }
 
-    public fun pop(): UndoAction? = stack.removeLastOrNull()
+    public fun pop(): UndoAction? = synchronized(lock) { stack.removeLastOrNull() }
 
-    public fun peek(): UndoAction? = stack.lastOrNull()
+    public fun peek(): UndoAction? = synchronized(lock) { stack.lastOrNull() }
 
     public fun clear() {
-        stack.clear()
+        synchronized(lock) { stack.clear() }
     }
 }

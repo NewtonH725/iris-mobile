@@ -94,6 +94,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            cacheManager.decodeErrors.collect { errMsg ->
+                showSnackbar(errMsg)
+            }
+        }
+        viewModelScope.launch {
             ioQueue.pendingCopyCount.collect { count ->
                 _uiState.update { it.copy(targetQueuePendingCount = count) }
             }
@@ -186,6 +191,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 isDownloadingUpdate = true,
                 updateDownloadProgress = 0f,
                 updateDownloadingVersion = release.versionName,
+                updateStatusText = "Connessione al rilascio GitHub…",
             )
         }
 
@@ -196,7 +202,17 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 currentVersion = BuildConfig.VERSION_NAME,
                 cacheDir = app.cacheDir,
                 onProgress = { progress ->
-                    _uiState.update { it.copy(updateDownloadProgress = progress) }
+                    val status = when {
+                        progress < 0f -> "Download in corso…"
+                        progress >= 0.99f -> "Verifica checksum SHA-256…"
+                        else -> "Download in corso… ${(progress * 100).toInt()}%"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            updateDownloadProgress = progress,
+                            updateStatusText = status,
+                        )
+                    }
                 },
             )
             _uiState.update { it.copy(isDownloadingUpdate = false) }
@@ -234,7 +250,11 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, snackbarNotice = null) }
             try {
-                val result = storage.openTree(uri, sortOrder = _uiState.value.sortOrder)
+                val result = storage.openTree(
+                    treeUri = uri,
+                    sortOrder = _uiState.value.sortOrder,
+                    selectedTargetUri = _uiState.value.selectedTargetUri,
+                )
                 handleLocationResult(result)
             } catch (ce: CancellationException) {
                 throw ce
@@ -311,7 +331,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 if (location.assets.isEmpty()) {
-                    showSnackbar("Nessun file RAW o immagine trovato in ${location.folderTitle}")
+                    showSnackbar("Nessun file RAW o immagine trovato in ${location.folderTitle} o nelle sottocartelle")
                 }
                 cacheManager.selectPhoto(filtered, targetIndex)
 
@@ -445,6 +465,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         if (nextMode == ViewMode.SINGLE) {
             cacheManager.selectPhoto(state.filteredAssets, state.currentIndex)
         }
+        onUserInteraction()
     }
 
     fun openSingleFromGrid(index: Int) {
@@ -459,6 +480,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         cacheManager.selectPhoto(list, clamped)
+        onUserInteraction()
     }
 
     fun handleEscape(): Boolean {
@@ -511,6 +533,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleCullingPill() {
         _uiState.update { it.copy(showCullingPill = !it.showCullingPill) }
+        onUserInteraction()
     }
 
     fun setGridThumbSizeDp(sizeDp: Int) {
@@ -670,12 +693,14 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onSingleCanvasTapInFit() {
-        if (_uiState.value.isFullscreen) {
-            val nextVisible = !_uiState.value.overlaysVisible
+        val state = _uiState.value
+        if (state.isFullscreen) {
+            val anyHidden = !state.overlaysVisible || (state.autoHideTopBarFullscreen && !state.topBarVisibleInFullscreen)
+            val nextVisible = if (anyHidden) true else false
             _uiState.update {
                 it.copy(
                     overlaysVisible = nextVisible,
-                    topBarVisibleInFullscreen = nextVisible,
+                    topBarVisibleInFullscreen = if (it.autoHideTopBarFullscreen) nextVisible else true,
                 )
             }
             if (nextVisible) {
@@ -717,13 +742,24 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setRating(rating: Int) {
         val asset = _uiState.value.currentAsset ?: return
+        setRatingForAsset(asset.id, rating)
+    }
+
+    fun setRatingForAsset(assetId: Long, rating: Int) {
+        val asset = _uiState.value.allAssets.firstOrNull { it.id == assetId } ?: return
         val nextRating = if (rating == 0 || asset.culling.rating == rating) 0 else rating.coerceIn(0, 5)
         applyCullingUpdate(asset, asset.culling.copy(rating = nextRating), recordUndo = true)
+        onUserInteraction()
     }
 
     fun togglePickFlag(flag: PickFlag) {
+        val asset = _uiState.value.currentAsset ?: return
+        togglePickFlagForAsset(asset.id, flag)
+    }
+
+    fun togglePickFlagForAsset(assetId: Long, flag: PickFlag) {
         val state = _uiState.value
-        val asset = state.currentAsset ?: return
+        val asset = state.allAssets.firstOrNull { it.id == assetId } ?: return
         val nextPick = if (flag == PickFlag.NONE || asset.culling.pick == flag) PickFlag.NONE else flag
         val updatedMeta = asset.culling.copy(pick = nextPick)
 
@@ -736,6 +772,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 pendingDirectCopyAssetId = asset.id
                 pendingDirectCopyShouldAutoAdvance = state.autoAdvanceOnPick
                 _requestTargetFolderPickerEvents.tryEmit(Unit)
+                onUserInteraction()
                 return
             }
 
@@ -752,9 +789,10 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 applyCullingUpdate(asset, updatedMeta, recordUndo = true)
             }
 
-            if (state.autoAdvanceOnPick && state.viewMode == ViewMode.SINGLE) {
+            if (state.autoAdvanceOnPick && state.viewMode == ViewMode.SINGLE && state.currentAsset?.id == asset.id) {
                 nextPhoto()
             }
+            onUserInteraction()
             return
         }
 
@@ -765,14 +803,21 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 updateTargetStatus(asset.id, null)
             }
             applyCullingUpdate(asset, updatedMeta, recordUndo = true)
+            onUserInteraction()
             return
         }
 
         applyCullingUpdate(asset, updatedMeta, recordUndo = true)
+        onUserInteraction()
     }
 
     fun clearPickFlag() {
         val asset = _uiState.value.currentAsset ?: return
+        clearPickFlagForAsset(asset.id)
+    }
+
+    fun clearPickFlagForAsset(assetId: Long) {
+        val asset = _uiState.value.allAssets.firstOrNull { it.id == assetId } ?: return
         if (asset.culling.pick != PickFlag.NONE) {
             if (_uiState.value.targetStatusFor(asset.id).isPending) {
                 ioQueue.cancelPendingOrRunningCopy(asset.id)
@@ -780,6 +825,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
             }
             applyCullingUpdate(asset, asset.culling.copy(pick = PickFlag.NONE), recordUndo = true)
         }
+        onUserInteraction()
     }
 
     fun onTargetActionForCurrent() {
@@ -1014,6 +1060,9 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     updateTargetStatus(id, latestStatus.copy(targetRefs = updatedRefs))
                 }
             },
+            onSourceXmpFailed = { _, msg ->
+                showSnackbar(msg)
+            },
         )
         return updatedAsset
     }
@@ -1022,6 +1071,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun trashCurrentAsset() {
         val asset = _uiState.value.currentAsset ?: return
+        trashAssetById(asset.id)
+    }
+
+    fun trashAssetById(assetId: Long) {
+        val asset = _uiState.value.allAssets.firstOrNull { it.id == assetId } ?: return
+        onUserInteraction()
         removedAssetsCache[asset.id] = asset
         if (_uiState.value.targetStatusFor(asset.id).isPending) {
             updateTargetStatus(asset.id, null)
@@ -1081,6 +1136,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun copyCurrentToSelected() {
         val asset = _uiState.value.currentAsset ?: return
+        copyAssetToSelected(asset.id)
+    }
+
+    fun copyAssetToSelected(assetId: Long) {
+        val asset = _uiState.value.allAssets.firstOrNull { it.id == assetId } ?: return
+        onUserInteraction()
         runSelectedOperation(
             targets = listOf(asset),
             move = false,
@@ -1090,6 +1151,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun moveCurrentToSelected() {
         val asset = _uiState.value.currentAsset ?: return
+        moveAssetToSelected(asset.id)
+    }
+
+    fun moveAssetToSelected(assetId: Long) {
+        val asset = _uiState.value.allAssets.firstOrNull { it.id == assetId } ?: return
+        onUserInteraction()
         runSelectedOperation(
             targets = listOf(asset),
             move = true,
@@ -1271,8 +1338,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Share RAW ---
 
-    fun buildShareRawIntent(): Intent? {
-        val asset = _uiState.value.currentAsset ?: return null
+    fun buildShareRawIntent(assetId: Long? = null): Intent? {
+        val asset = if (assetId != null) {
+            _uiState.value.allAssets.firstOrNull { it.id == assetId }
+        } else {
+            _uiState.value.currentAsset
+        } ?: return null
         return cullingExecutor.buildShareRawIntent(asset)
     }
 
@@ -1456,15 +1527,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun sortList(list: List<PhotoAsset>, order: SortOrder): List<PhotoAsset> = when (order) {
-        SortOrder.NATURAL_NAME -> list.sortedWith { a, b ->
-            FolderScanner.naturalCompare(a.stem, b.stem)
-        }
-        SortOrder.MODIFIED_TIME -> list.sortedWith { a, b ->
-            val cmp = a.modifiedTsSeconds.compareTo(b.modifiedTsSeconds)
-            if (cmp != 0) cmp else FolderScanner.naturalCompare(a.stem, b.stem)
-        }
-    }
+    private fun sortList(list: List<PhotoAsset>, order: SortOrder): List<PhotoAsset> =
+        list.sortedWith { a, b -> FolderScanner.compareAssets(a, b, order) }
 
     override fun onCleared() {
         super.onCleared()

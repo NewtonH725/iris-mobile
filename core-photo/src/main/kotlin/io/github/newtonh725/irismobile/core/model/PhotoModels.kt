@@ -72,7 +72,10 @@ public data class PhotoAsset(
     public val fileSizeBytes: Long,
     public val modifiedTsSeconds: Long,
     public val culling: CullingMetadata = CullingMetadata(),
+    public val relativeParent: String = "",
 ) {
+    public fun primaryRef(): FileRef? = rawRef ?: jpgRef
+
     public fun allAssociatedRefs(): List<FileRef> = listOfNotNull(rawRef, jpgRef, xmpRef)
 
     public fun matches(filter: FilterMode): Boolean = when (filter) {

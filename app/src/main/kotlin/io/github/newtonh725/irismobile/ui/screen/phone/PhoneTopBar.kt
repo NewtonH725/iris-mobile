@@ -88,10 +88,15 @@ internal fun PhoneTopBar(
                 .padding(horizontal = 2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            if (asset != null) {
+            val titleText = when {
+                asset != null -> asset.rawRef?.name ?: asset.jpgRef?.name ?: asset.stem
+                state.allAssets.isNotEmpty() -> "Nessuna foto per il filtro"
+                else -> null
+            }
+            if (titleText != null) {
                 Text(
-                    text = asset.rawRef?.name ?: asset.jpgRef?.name ?: asset.stem,
-                    color = IrisColors.TextPrimary,
+                    text = titleText,
+                    color = if (asset != null) IrisColors.TextPrimary else IrisColors.TextSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -109,6 +114,23 @@ internal fun PhoneTopBar(
                     fontSize = 11.sp,
                     maxLines = 1,
                 )
+
+                if (asset != null) {
+                    val (fg, bg) = asset.kind.badgeColors()
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(bg)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = asset.kind.badgeLabel(),
+                            color = fg,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
 
                 if (state.quickCullMode) {
                     Box(
@@ -132,17 +154,16 @@ internal fun PhoneTopBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                } else if (asset != null) {
-                    val (fg, bg) = asset.kind.badgeColors()
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(bg)
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                            .clip(CircleShape)
+                            .background(IrisColors.AccentYellow)
+                            .clickable(onClick = callbacks.onToggleQuickCullMode)
+                            .padding(horizontal = 7.dp, vertical = 1.dp),
                     ) {
                         Text(
-                            text = asset.kind.badgeLabel(),
-                            color = fg,
+                            text = "Quick",
+                            color = IrisColors.OnAccent,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -195,6 +216,7 @@ internal fun PhoneTopBar(
                 filterMode = state.filterMode,
                 counts = state.filterCounts,
                 onSelectFilter = callbacks.onFilterModeChange,
+                compact = true,
             )
 
             SelectedActionsMenuButton(
@@ -249,10 +271,13 @@ internal fun PhoneTopBar(
                 filmstripOpen = state.filmstripOpen,
                 viewMode = state.viewMode,
                 phoneGridColumns = state.phoneGridColumns,
+                showExifOption = true,
+                showExifPanel = state.showExifPanel,
                 onToggleAutoAdvance = callbacks.onToggleAutoAdvance,
                 onToggleFullscreen = callbacks.onToggleFullscreen,
                 onToggleFilmstrip = callbacks.onToggleFilmstrip,
                 onSetPhoneGridColumns = callbacks.onSetPhoneGridColumns,
+                onToggleExifPanel = callbacks.onToggleExifPanel,
             )
         }
     }

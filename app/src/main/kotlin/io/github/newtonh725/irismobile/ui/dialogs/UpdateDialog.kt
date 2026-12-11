@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,16 +52,18 @@ fun UpdateAvailableDialog(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Text(
-                    text = release.releaseNotes,
-                    color = IrisColors.TextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState()),
-                )
+                SelectionContainer {
+                    Text(
+                        text = release.releaseNotes,
+                        color = IrisColors.TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
             }
         },
         dismissButton = {
@@ -87,6 +90,7 @@ fun UpdateAvailableDialog(
 fun UpdateDownloadProgressDialog(
     progress: Float,
     versionName: String,
+    statusText: String = "Download e verifica SHA-256 in corso…",
 ) {
     AlertDialog(
         onDismissRequest = {},
@@ -109,7 +113,7 @@ fun UpdateDownloadProgressDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Download e verifica SHA-256 in corso…",
+                    text = statusText,
                     fontSize = 13.sp,
                     color = IrisColors.TextSecondary,
                 )

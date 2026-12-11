@@ -67,6 +67,8 @@ public interface PhotoFileEntry {
     public val uriOrPath: String
     public val sizeBytes: Long
     public val modifiedTsSeconds: Long
+    public val relativeParent: String
+        get() = ""
 
     public fun toFileRef(): FileRef = FileRef(
         name = name,
@@ -84,6 +86,7 @@ public data class SimplePhotoFileEntry(
     override val uriOrPath: String,
     override val sizeBytes: Long = 0L,
     override val modifiedTsSeconds: Long = 0L,
+    override val relativeParent: String = "",
 ) : PhotoFileEntry
 
 /**

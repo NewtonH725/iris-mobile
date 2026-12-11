@@ -73,11 +73,11 @@ private data class GuideSection(
 private val GUIDE_SECTIONS = listOf(
     GuideSection(
         title = "Panoramica & Navigazione",
-        summary = "Iris Mobile unisce le coppie RAW + JPG + XMP in un unico elemento virtuale e decodifica istantaneamente le anteprime integrate senza demosaicizzazione lenta.",
-        badges = listOf("→ / ←", "Swipe", "G Griglia", "B Filmstrip", "Ordinamento Naturale"),
+        summary = "Iris Mobile scansiona ricorsivamente cartelle e sottocartelle, unisce le coppie RAW + JPG + XMP per ogni directory e decodifica istantaneamente le anteprime integrate senza demosaicizzazione lenta.",
+        badges = listOf("→ / ←", "Swipe", "G Griglia", "B Filmstrip", "Scansione Ricorsiva"),
         callouts = listOf(
-            GuideCallout(1, "Raggruppamento RAW+JPG+XMP", "12 formati RAW supportati (.RAF, .CR3, .NEF, .ARW, .DNG…) accoppiati automaticamente con JPG/PNG/WebP e sidecar .xmp."),
-            GuideCallout(2, "Vista Singola & Griglia", "Premi G o tocca l'icona griglia per passare tra revisione full-screen e griglia adattiva ridimensionabile (140–320 dp)."),
+            GuideCallout(1, "Scansione Ricorsiva & Esclusione Target", "Quando apri una cartella esplora automaticamente le sottocartelle (escludendo cartelle nascoste e la cartella Target attiva) e accoppia RAW+JPG+XMP per directory."),
+            GuideCallout(2, "Vista Singola & Griglia", "Premi G o tocca l'icona griglia per passare tra Vista Singola (con frecce flottanti < / >) e Griglia adattiva. Tieni premuta una miniatura in Griglia per il menu culling rapido."),
             GuideCallout(3, "Filmstrip & Cache Predittiva", "Premi B per aprire la striscia inferiore; intanto i fotogrammi N+1..N+3 e N-1..N-2 vengono pre-caricati in RAM."),
         ),
     ),
@@ -113,11 +113,11 @@ private val GUIDE_SECTIONS = listOf(
     ),
     GuideSection(
         title = "Cartella, USB-C & Schermo Intero",
-        summary = "Storage ibrido ad alte prestazioni per memoria interna ad accesso POSIX diretto e lettori SD/SSD USB-C tramite SAF.",
-        badges = listOf("POSIX Diretto", "SAF USB-C", "F11 Fullscreen", "Condividi RAW", "Lightroom Mobile"),
+        summary = "Storage ibrido ad alte prestazioni per memoria interna ad accesso POSIX diretto, lettori SD/SSD USB-C tramite SAF e Drag & Drop su tablet.",
+        badges = listOf("POSIX Diretto", "SAF USB-C", "F11 Fullscreen", "Auto-Hide 5s", "Condividi RAW"),
         callouts = listOf(
-            GuideCallout(1, "Storage Ibrido POSIX + SAF", "Con Accesso a tutti i file legge centinaia di RAW da 100 MB in < 50 ms via POSIX; su USB-C/SD usa SAF FileChannel senza configurazioni."),
-            GuideCallout(2, "Schermo Intero Borderless", "F11 nasconde le barre Android e dissolve i controlli dopo 2s di inattività (tap singolo per richiamarli)."),
+            GuideCallout(1, "Storage Ibrido POSIX + SAF", "Con Accesso a tutti i file legge centinaia di RAW da 100 MB in < 50 ms via POSIX; su USB-C/SD usa SAF FileChannel. Su tablet supporta anche Drag & Drop."),
+            GuideCallout(2, "Schermo Intero Borderless", "F11 nasconde le barre Android e dissolve i controlli flottanti dopo 2s; se attivi l'opzione nel menu, la barra superiore si nasconde dopo 5s (tap o hover in alto per richiamarla)."),
             GuideCallout(3, "Apri RAW in Editor Esterni", "Invia direttamente il file .RAF / .DNG originale a Lightroom Mobile o altri editor tramite FileProvider."),
         ),
     ),

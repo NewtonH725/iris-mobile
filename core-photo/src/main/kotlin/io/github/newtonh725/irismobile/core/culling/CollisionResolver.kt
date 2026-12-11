@@ -16,13 +16,26 @@ public object CollisionResolver {
         sourceDirId: String,
         destDirId: String,
         existingDestSizes: Map<String, Long>,
-    ): CollisionResolution = resolve(
-        sourceFileName = sourceFileName,
-        sourceSizeBytes = sourceSizeBytes,
-        sourceDirId = sourceDirId,
-        destDirId = destDirId,
-        lookupDestSize = { existingDestSizes[it] },
-    )
+    ): CollisionResolution {
+        val lowerMap = if (existingDestSizes.isEmpty()) {
+            emptyMap()
+        } else {
+            HashMap<String, Long>(existingDestSizes.size).apply {
+                for ((k, v) in existingDestSizes) {
+                    putIfAbsent(k.lowercase(), v)
+                }
+            }
+        }
+        return resolve(
+            sourceFileName = sourceFileName,
+            sourceSizeBytes = sourceSizeBytes,
+            sourceDirId = sourceDirId,
+            destDirId = destDirId,
+            lookupDestSize = { candidate ->
+                existingDestSizes[candidate] ?: lowerMap[candidate.lowercase()]
+            },
+        )
+    }
 
     /**
      * Resolves a collision using a dynamic [lookupDestSize] callback (returning `null` if absent).

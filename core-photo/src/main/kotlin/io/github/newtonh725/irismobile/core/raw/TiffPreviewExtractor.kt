@@ -209,7 +209,7 @@ public object TiffPreviewExtractor {
         return when (entry.type) {
             1, 2, 6 -> (entry.rawBytes[entry.rawOffset].toLong() and 0xFFL)
             3, 8 -> readUInt16(entry.rawBytes, entry.rawOffset, littleEndian).toLong()
-            4, 9 -> entry.valueOrOffset
+            4, 9, 13 -> entry.valueOrOffset
             else -> null
         }
     }
@@ -225,7 +225,7 @@ public object TiffPreviewExtractor {
         }
         val elemSize = when (entry.type) {
             3, 8 -> 2
-            4, 9 -> 4
+            4, 9, 13 -> 4
             else -> return emptyList()
         }
         val totalBytes = entry.count * elemSize

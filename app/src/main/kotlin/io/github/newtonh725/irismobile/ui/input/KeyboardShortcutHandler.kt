@@ -55,8 +55,8 @@ fun handleIrisKeyEvent(
     if (event.type != KeyEventType.KeyDown) return false
     if (event.isAltPressed) return false
 
-    if (state.activeDialog != ActiveDialog.NONE) {
-        return if (event.key == Key.Escape) {
+    if (state.anyDialogOpen) {
+        return if (event.key == Key.Escape && state.activeDialog != ActiveDialog.NONE) {
             actions.handleEscape()
         } else {
             false
@@ -65,6 +65,7 @@ fun handleIrisKeyEvent(
 
     val ctrl = event.isCtrlPressed
     val shift = event.isShiftPressed
+    val isQuestionChar = event.nativeKeyEvent.unicodeChar == '?'.code
 
     // Global open/help shortcuts work even in empty state
     when {
@@ -80,7 +81,7 @@ fun handleIrisKeyEvent(
             actions.openGuide()
             return true
         }
-        (shift && event.key == Key.Slash) || (ctrl && event.key == Key.Slash) -> {
+        isQuestionChar || (shift && event.key == Key.Slash) || (ctrl && event.key == Key.Slash) -> {
             actions.openShortcuts()
             return true
         }

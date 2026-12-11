@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.newtonh725.irismobile"
         minSdk = 31
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.2.0"
+        versionCode = 8
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

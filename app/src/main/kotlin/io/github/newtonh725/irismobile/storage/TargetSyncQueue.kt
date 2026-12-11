@@ -52,6 +52,7 @@ class TargetSyncQueue(
         val targetRefsForSync: List<FileRef>?,
         val onSourceXmpWritten: (Long, FileRef) -> Unit,
         val onTargetXmpSynced: (Long, FileRef) -> Unit,
+        val onSourceXmpFailed: (Long, String) -> Unit,
     )
 
     private data class CopyTask(
@@ -84,6 +85,7 @@ class TargetSyncQueue(
         targetRefsForSync: List<FileRef>?,
         onSourceXmpWritten: (Long, FileRef) -> Unit,
         onTargetXmpSynced: (Long, FileRef) -> Unit,
+        onSourceXmpFailed: (Long, String) -> Unit = { _, _ -> },
     ) {
         synchronized(lock) {
             pendingXmpByAssetId[asset.id] = XmpWriteTask(
@@ -95,6 +97,7 @@ class TargetSyncQueue(
                 targetRefsForSync = targetRefsForSync,
                 onSourceXmpWritten = onSourceXmpWritten,
                 onTargetXmpSynced = onTargetXmpSynced,
+                onSourceXmpFailed = onSourceXmpFailed,
             )
         }
         wakeupChannel.trySend(Unit)
@@ -234,6 +237,11 @@ class TargetSyncQueue(
                     )
                     if (savedRef != null) {
                         xmpTask.onSourceXmpWritten(xmpTask.asset.id, savedRef)
+                    } else {
+                        xmpTask.onSourceXmpFailed(
+                            xmpTask.asset.id,
+                            "Impossibile scrivere il sidecar .xmp per ${xmpTask.asset.stem}",
+                        )
                     }
                     val targetRefs = xmpTask.targetRefsForSync
                     if (!targetRefs.isNullOrEmpty() && !xmpTask.selectedTargetUri.isNullOrBlank()) {
@@ -249,6 +257,11 @@ class TargetSyncQueue(
                             xmpTask.onTargetXmpSynced(xmpTask.asset.id, syncedRef)
                         }
                     }
+                }.onFailure { err ->
+                    xmpTask.onSourceXmpFailed(
+                        xmpTask.asset.id,
+                        err.message ?: "Errore scrittura .xmp per ${xmpTask.asset.stem}",
+                    )
                 }
                 continue
             }
@@ -285,7 +298,14 @@ class TargetSyncQueue(
                 posixDir = task.posixDir,
                 checkCancelled = { copyJob.ensureActive() },
             )
-            if (copyJob.isCancelled) return
+            if (copyJob.isCancelled) {
+                result.getOrNull()?.let { created ->
+                    if (created.isNotEmpty()) {
+                        runCatching { executor.removeTargetRefsVerified(created) }
+                    }
+                }
+                return
+            }
             result.fold(
                 onSuccess = { refs -> task.onSuccess(task.asset.id, refs) },
                 onFailure = { err ->

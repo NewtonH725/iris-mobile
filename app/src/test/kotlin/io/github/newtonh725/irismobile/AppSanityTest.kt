@@ -2,10 +2,17 @@ package io.github.newtonh725.irismobile
 
 import io.github.newtonh725.irismobile.core.model.AssetKind
 import io.github.newtonh725.irismobile.core.model.CullingMetadata
+import io.github.newtonh725.irismobile.core.model.FilterMode
 import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.decoder.AndroidImageDecoder
+import io.github.newtonh725.irismobile.ui.canvas.IrisCanvasController
+import io.github.newtonh725.irismobile.ui.state.ActiveDialog
+import io.github.newtonh725.irismobile.ui.state.FilterCounts
+import io.github.newtonh725.irismobile.ui.state.IrisUiState
+import io.github.newtonh725.irismobile.updater.ReleaseInfo
 import kotlin.math.max
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,5 +55,58 @@ class AppSanityTest {
 
         // Small image stays unscaled (sampleSize == 1)
         assertEquals(1, AndroidImageDecoder.calculateInSampleSize(1600, 1080, AndroidImageDecoder.MAX_FULL_DECODE_EDGE))
+    }
+
+    @Test
+    fun uiStateAnyDialogOpenCoversUpdateAndConfirmDialogs() {
+        val base = IrisUiState()
+        assertFalse(base.anyDialogOpen)
+        assertTrue(base.copy(activeDialog = ActiveDialog.GUIDE).anyDialogOpen)
+        assertTrue(base.copy(isDownloadingUpdate = true).anyDialogOpen)
+        assertTrue(base.copy(needsInstallPackagesPermission = true).anyDialogOpen)
+        assertTrue(
+            base.copy(
+                availableUpdate = ReleaseInfo(
+                    versionName = "1.6.0",
+                    tagName = "v1.6.0",
+                    releaseNotes = "notes",
+                    apkDownloadUrl = "https://example.com/app.apk",
+                    checksumDownloadUrl = "https://example.com/app.apk.sha256",
+                    expectedSizeBytes = 1024L,
+                    htmlUrl = "https://example.com/releases/v1.6.0",
+                ),
+            ).anyDialogOpen,
+        )
+    }
+
+    @Test
+    fun filterCountsTracksIncrementalUpdatesAccurately() {
+        val initial = FilterCounts(all = 1, hideRejected = 1)
+        val afterPick = initial.updateForAssetChange(
+            oldMeta = CullingMetadata(rating = 0, pick = PickFlag.NONE),
+            newMeta = CullingMetadata(rating = 5, pick = PickFlag.PICKED),
+        )
+        assertEquals(1, afterPick.countFor(FilterMode.ALL))
+        assertEquals(1, afterPick.countFor(FilterMode.PICKED_ONLY))
+        assertEquals(1, afterPick.countFor(FilterMode.HIDE_REJECTED))
+        assertEquals(1, afterPick.countFor(FilterMode.MIN_RATING_1))
+        assertEquals(1, afterPick.countFor(FilterMode.MIN_RATING_3))
+        assertEquals(1, afterPick.countFor(FilterMode.RATING_5))
+    }
+
+    @Test
+    fun canvasControllerPreservesCustomZoomAcrossViewportResize() {
+        val controller = IrisCanvasController()
+        controller.updateGeometry(vpW = 1200f, vpH = 800f, imgW = 4000f, imgH = 3000f, resetToFit = true)
+        assertTrue(controller.isFitMode)
+
+        controller.toggleFitAndOneToOne()
+        assertFalse(controller.isFitMode)
+        assertEquals(1.0f, controller.scale, 0.001f)
+
+        // Simulates opening EXIF sidebar shrinking viewport width from 1200 to 880
+        controller.updateGeometry(vpW = 880f, vpH = 800f, imgW = 4000f, imgH = 3000f, resetToFit = false)
+        assertFalse(controller.isFitMode)
+        assertEquals(1.0f, controller.scale, 0.001f)
     }
 }

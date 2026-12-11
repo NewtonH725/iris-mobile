@@ -3,22 +3,34 @@ package io.github.newtonh725.irismobile.ui.screen.phone
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.newtonh725.irismobile.core.model.PickFlag
@@ -29,6 +41,7 @@ import io.github.newtonh725.irismobile.ui.components.ExifBottomSheet
 import io.github.newtonh725.irismobile.ui.components.ExifCullingPill
 import io.github.newtonh725.irismobile.ui.components.IrisFilmstrip
 import io.github.newtonh725.irismobile.ui.components.IrisGridView
+import io.github.newtonh725.irismobile.ui.components.IrisZoomBar
 import io.github.newtonh725.irismobile.ui.components.ThumbCullingLeftRail
 import io.github.newtonh725.irismobile.ui.components.ThumbCullingRightRail
 import io.github.newtonh725.irismobile.ui.screen.IrisScreenCallbacks
@@ -48,7 +61,7 @@ fun BoxScope.PhoneMainScreen(
     canvasController: IrisCanvasController,
     profile: IrisLayoutProfile,
 ) {
-    val showTopBar = !state.isFullscreen || (state.overlaysVisible && state.topBarVisibleInFullscreen)
+    val showTopBar = !state.isFullscreen || state.topBarVisibleInFullscreen
     val showBottomOverlays = !state.isFullscreen || state.overlaysVisible
     val currentAsset = state.currentAsset
     val decoded = state.currentPhoto
@@ -161,6 +174,8 @@ fun BoxScope.PhoneMainScreen(
                                 targetStatus = state.currentTargetStatus,
                                 onTargetAction = callbacks.onTargetActionForCurrent,
                                 onShareRaw = callbacks.onShareRaw,
+                                onToggleExifPanel = if (!state.quickCullMode) callbacks.onToggleExifPanel else null,
+                                showExifPanel = state.showExifPanel,
                             )
                         }
 
@@ -182,6 +197,38 @@ fun BoxScope.PhoneMainScreen(
                                 onTogglePick = callbacks.onTogglePickFlag,
                                 onTargetChipClick = { callbacks.onRequestRemoveTargetCopy(currentAsset.id) },
                             )
+                        }
+
+                        if (profile.widthDp >= 720f) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = !state.quickCullMode && showBottomOverlays,
+                                enter = fadeIn(),
+                                exit = fadeOut(),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                                    .padding(end = 12.dp, bottom = 10.dp),
+                            ) {
+                                IrisZoomBar(
+                                    currentZoom = canvasController.scale,
+                                    minZoom = canvasController.minZoom,
+                                    maxZoom = canvasController.maxZoom,
+                                    isFitMode = canvasController.isFitMode,
+                                    showSlider = false,
+                                    onZoomChange = {
+                                        canvasController.setZoomDirect(it)
+                                        callbacks.onUserInteraction()
+                                    },
+                                    onStepZoom = {
+                                        canvasController.stepZoom(it)
+                                        callbacks.onUserInteraction()
+                                    },
+                                    onToggleFitOneToOne = {
+                                        canvasController.toggleFitAndOneToOne()
+                                        callbacks.onUserInteraction()
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -211,6 +258,27 @@ fun BoxScope.PhoneMainScreen(
                     overlay = true,
                 )
             }
+        }
+    }
+
+    if (state.isFullscreen && !showTopBar && (profile.isLandscape || state.viewMode == ViewMode.GRID)) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 6.dp)
+                .clip(CircleShape)
+                .background(IrisColors.PillBg)
+                .border(1.dp, IrisColors.BorderSubtle, CircleShape)
+                .clickable(onClick = callbacks.onUserInteraction)
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Mostra barra superiore",
+                tint = IrisColors.TextSecondary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 
@@ -248,13 +316,22 @@ private fun BoxScope.PhoneWorkspaceContent(
                 onRequestRemoveFromTarget = callbacks.onRequestRemoveTargetCopy,
                 compact = true,
                 fixedColumns = state.phoneGridColumns,
+                onTogglePickForAsset = callbacks.onTogglePickFlagForAsset,
+                onClearPickForAsset = callbacks.onClearPickFlagForAsset,
+                onSetRatingForAsset = callbacks.onSetRatingForAsset,
+                onCopyAssetToSelected = callbacks.onCopyAssetToSelected,
+                onMoveAssetToSelected = callbacks.onMoveAssetToSelected,
+                onShareAsset = callbacks.onShareRawForAsset,
+                onTrashAsset = callbacks.onTrashAssetById,
             )
         }
 
         ViewMode.SINGLE -> {
             if (state.filteredAssets.isEmpty()) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(onClick = callbacks.onSingleCanvasTapInFit),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -278,6 +355,7 @@ private fun BoxScope.PhoneWorkspaceContent(
                             onNextPhoto = callbacks.onNextPhoto,
                             onPreviousPhoto = callbacks.onPreviousPhoto,
                             onSingleTapInFit = callbacks.onSingleCanvasTapInFit,
+                            onUserInteraction = callbacks.onUserInteraction,
                         )
                     }
                 }
@@ -286,12 +364,32 @@ private fun BoxScope.PhoneWorkspaceContent(
     }
 
     if (state.isScanning || state.isDecodingSlow || state.isBatchRunning) {
-        CircularProgressIndicator(
-            color = IrisColors.AccentYellow,
-            strokeWidth = 2.5.dp,
+        val statusLabel = when {
+            state.isScanning -> "Scansione…"
+            state.isBatchRunning -> "Elaborazione…"
+            else -> "Decodifica…"
+        }
+        Row(
             modifier = Modifier
                 .align(Alignment.Center)
-                .size(36.dp),
-        )
+                .clip(CircleShape)
+                .background(IrisColors.PillBg)
+                .border(1.dp, IrisColors.BorderSubtle, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CircularProgressIndicator(
+                color = IrisColors.AccentYellow,
+                strokeWidth = 2.2.dp,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = statusLabel,
+                color = IrisColors.TextPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }

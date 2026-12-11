@@ -45,6 +45,7 @@ public sealed interface UndoAction {
         override val assetId: Long,
         override val stem: String,
         public val movedRefs: List<Pair<FileRef, FileRef>>,
+        public val relativeParent: String = "",
     ) : UndoAction
 
     public data class CopiedToSelected(
@@ -57,6 +58,7 @@ public sealed interface UndoAction {
         override val assetId: Long,
         override val stem: String,
         public val movedRefs: List<Pair<FileRef, FileRef>>,
+        public val relativeParent: String = "",
     ) : UndoAction
 
     public data class DirectPickAndCopy(

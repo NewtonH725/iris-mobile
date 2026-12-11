@@ -4,7 +4,9 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.Settings
+import android.view.DragEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,6 +39,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         handleIncomingIntent(intent)
+        setupDragAndDrop()
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -111,6 +114,7 @@ class MainActivity : ComponentActivity() {
                     onSetShowExifPanel = viewModel::setShowExifPanel,
                     onToggleFullscreen = viewModel::toggleFullscreen,
                     onSingleCanvasTapInFit = viewModel::onSingleCanvasTapInFit,
+                    onUserInteraction = viewModel::onUserInteraction,
                     onHandleEscape = viewModel::handleEscape,
                     onSetAutoHideTopBarFullscreen = viewModel::setAutoHideTopBarFullscreen,
                     onSetShowThumbCullingRail = viewModel::setShowThumbCullingRail,
@@ -122,6 +126,13 @@ class MainActivity : ComponentActivity() {
                     onTogglePickFlag = viewModel::togglePickFlag,
                     onClearPickFlag = viewModel::clearPickFlag,
                     onTrashCurrent = viewModel::trashCurrentAsset,
+                    onSetRatingForAsset = viewModel::setRatingForAsset,
+                    onTogglePickFlagForAsset = viewModel::togglePickFlagForAsset,
+                    onClearPickFlagForAsset = viewModel::clearPickFlagForAsset,
+                    onTrashAssetById = viewModel::trashAssetById,
+                    onCopyAssetToSelected = viewModel::copyAssetToSelected,
+                    onMoveAssetToSelected = viewModel::moveAssetToSelected,
+                    onShareRawForAsset = { assetId -> shareRaw(assetId) },
                     onRequestEmptyTrash = viewModel::openEmptyTrashDialog,
                     onConfirmEmptyTrash = viewModel::confirmEmptyTrash,
                     onTargetActionForCurrent = viewModel::onTargetActionForCurrent,
@@ -175,8 +186,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun shareCurrentRaw() {
-        val shareIntent = viewModel.buildShareRawIntent()
+    private fun setupDragAndDrop() {
+        window.decorView.setOnDragListener { _, event ->
+            when (event.action) {
+                DragEvent.ACTION_DRAG_STARTED -> {
+                    event.clipDescription != null
+                }
+                DragEvent.ACTION_DROP -> {
+                    val item = event.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                    val uri = item?.uri ?: return@setOnDragListener false
+                    runCatching { requestDragAndDropPermissions(event) }
+                    if (DocumentsContract.isTreeUri(uri)) {
+                        viewModel.openFolderTree(uri)
+                    } else {
+                        viewModel.openSingleFile(uri)
+                    }
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun shareCurrentRaw() = shareRaw(assetId = null)
+
+    private fun shareRaw(assetId: Long?) {
+        val shareIntent = viewModel.buildShareRawIntent(assetId)
         if (shareIntent == null) {
             viewModel.showSnackbar("Nessun file condivisibile per questo scatto")
             return

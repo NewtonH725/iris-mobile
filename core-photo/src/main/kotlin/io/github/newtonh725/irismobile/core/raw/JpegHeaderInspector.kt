@@ -76,10 +76,17 @@ public object JpegHeaderInspector {
      * reassembles the profile, and classifies common color spaces (`Display P3`, `Adobe RGB`,
      * `ProPhoto RGB`, `sRGB`, or `Embedded ICC`). Returns `"sRGB"` when no ICC profile exists.
      */
-    public fun inspectColorProfile(bytes: ByteArray): String {
-        if (bytes.size < 4) return "sRGB"
+    public fun inspectColorProfile(bytes: ByteArray): String =
+        inspectEmbeddedColorProfile(bytes) ?: "sRGB"
+
+    /**
+     * Returns the classified embedded `APP2` ICC profile name, or `null` if no ICC profile
+     * chunks are present in the JPEG header.
+     */
+    public fun inspectEmbeddedColorProfile(bytes: ByteArray): String? {
+        if (bytes.size < 4) return null
         if ((bytes[0].toInt() and 0xFF) != 0xFF || (bytes[1].toInt() and 0xFF) != 0xD8) {
-            return "sRGB"
+            return null
         }
 
         val scanLimit = minOf(bytes.size, MAX_ICC_SCAN_BYTES)
@@ -100,7 +107,7 @@ public object JpegHeaderInspector {
             pos++
 
             when (marker) {
-                0x00, 0x01, 0xD8, in 0xD0..0xD7 -> continue
+                0x00, 0x01, in 0xD0..0xD8 -> continue
                 0xD9, 0xDA -> break
                 0xE2 -> {
                     if (pos + 2 > scanLimit) break
@@ -128,7 +135,7 @@ public object JpegHeaderInspector {
             }
         }
 
-        if (chunks.isEmpty()) return "sRGB"
+        if (chunks.isEmpty()) return null
 
         var totalBytes = 0L
         val ordered = chunks.entries.sortedBy { it.key }

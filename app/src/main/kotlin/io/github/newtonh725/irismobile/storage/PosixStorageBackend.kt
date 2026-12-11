@@ -68,17 +68,57 @@ class PosixStorageBackend(private val context: Context) {
         return null
     }
 
-    fun listDirectoryEntries(dir: File): List<PhotoFileEntry> {
-        val children = dir.listFiles() ?: return emptyList()
-        val entries = ArrayList<PhotoFileEntry>(children.size)
-        for (file in children) {
-            if (!file.isFile || file.isHidden) continue
-            entries += SimplePhotoFileEntry(
-                name = file.name,
-                uriOrPath = file.absolutePath,
-                sizeBytes = file.length(),
-                modifiedTsSeconds = file.lastModified() / 1000L,
-            )
+    fun listDirectoryEntries(
+        dir: File,
+        recursive: Boolean = false,
+        excludedDir: File? = null,
+    ): List<PhotoFileEntry> {
+        if (!dir.exists() || !dir.isDirectory) return emptyList()
+        val rootCanonical = runCatching { dir.canonicalFile }.getOrNull()
+        val excludedCanonical = excludedDir
+            ?.let { runCatching { it.canonicalFile }.getOrNull() }
+            ?.takeIf { it != rootCanonical }
+        val excludedRaw = excludedDir?.takeIf { it != dir }
+
+        val entries = ArrayList<PhotoFileEntry>()
+        val stack = ArrayDeque<Pair<File, String>>()
+        stack.addLast(dir to "")
+        val visitedDirs = HashSet<File>()
+
+        while (stack.isNotEmpty()) {
+            val (currentDir, relParent) = stack.removeLast()
+            val canonical = runCatching { currentDir.canonicalFile }.getOrNull() ?: currentDir
+            if (!visitedDirs.add(canonical)) continue
+
+            val children = currentDir.listFiles() ?: continue
+            for (file in children) {
+                val name = file.name
+                if (name.isEmpty() || name.startsWith('.')) continue
+                if (file.isDirectory) {
+                    if (!recursive) continue
+                    val isSymlink = runCatching {
+                        java.nio.file.Files.isSymbolicLink(file.toPath())
+                    }.getOrDefault(false)
+                    if (isSymlink) continue
+
+                    val childCanonical = runCatching { file.canonicalFile }.getOrNull()
+                    val isExcluded = (excludedRaw != null && file == excludedRaw) ||
+                        (excludedCanonical != null && childCanonical == excludedCanonical)
+                    if (!isExcluded) {
+                        val nextRel = if (relParent.isEmpty()) name else "$relParent/$name"
+                        stack.addLast(file to nextRel)
+                    }
+                    continue
+                }
+                if (!file.isFile || file.isHidden) continue
+                entries += SimplePhotoFileEntry(
+                    name = name,
+                    uriOrPath = file.absolutePath,
+                    sizeBytes = file.length(),
+                    modifiedTsSeconds = file.lastModified() / 1000L,
+                    relativeParent = relParent,
+                )
+            }
         }
         return entries
     }

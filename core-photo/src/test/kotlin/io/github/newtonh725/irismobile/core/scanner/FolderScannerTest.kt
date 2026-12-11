@@ -139,4 +139,31 @@ class FolderScannerTest {
         assertEquals("DSCF0001", assets[0].stem)
         assertEquals(AssetKind.RAW_PLUS_JPG, assets[0].kind)
     }
+
+    @Test
+    fun isolatesSubdirectoriesWithUniqueIdsAndSortsByRelativeParent() {
+        val entries = listOf(
+            SimplePhotoFileEntry("IMG_0001.RAF", "/root/sub2/IMG_0001.RAF", sizeBytes = 40_000_000, relativeParent = "sub2"),
+            SimplePhotoFileEntry("IMG_0001.RAF", "/root/sub10/IMG_0001.RAF", sizeBytes = 42_000_000, relativeParent = "sub10"),
+            SimplePhotoFileEntry("IMG_0001.JPG", "/root/IMG_0001.JPG", sizeBytes = 8_000_000, relativeParent = ""),
+            SimplePhotoFileEntry("IMG_0001.xmp", "/root/sub2/IMG_0001.xmp", sizeBytes = 200, relativeParent = "sub2"),
+        )
+
+        val assets = FolderScanner.scan(
+            entries = entries,
+            sortOrder = SortOrder.NATURAL_NAME,
+            xmpReader = { CullingMetadata(rating = 4, pick = PickFlag.PICKED) },
+        )
+
+        assertEquals(3, assets.size)
+        assertEquals(listOf("", "sub2", "sub10"), assets.map { it.relativeParent })
+        assertEquals(3, assets.map { it.id }.toSet().size)
+        assertEquals(AssetKind.JPG_ONLY, assets[0].kind)
+        assertEquals(0, assets[0].culling.rating)
+        assertEquals(AssetKind.RAW_ONLY, assets[1].kind)
+        assertEquals(4, assets[1].culling.rating)
+        assertEquals(PickFlag.PICKED, assets[1].culling.pick)
+        assertEquals(AssetKind.RAW_ONLY, assets[2].kind)
+        assertEquals(0, assets[2].culling.rating)
+    }
 }

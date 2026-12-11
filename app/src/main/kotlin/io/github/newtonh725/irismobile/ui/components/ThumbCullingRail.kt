@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -82,6 +83,8 @@ fun ThumbCullingRightRail(
     onTargetAction: () -> Unit,
     onShareRaw: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleExifPanel: (() -> Unit)? = null,
+    showExifPanel: Boolean = false,
 ) {
     Column(
         modifier = modifier,
@@ -100,6 +103,16 @@ fun ThumbCullingRightRail(
             borderColor = IrisColors.BorderSubtle,
             onClick = onShareRaw,
         )
+        if (onToggleExifPanel != null) {
+            RailActionButton(
+                icon = Icons.Rounded.Info,
+                contentDescription = "Pannello EXIF (I)",
+                tint = if (showExifPanel) IrisColors.OnAccent else IrisColors.TextPrimary,
+                containerColor = if (showExifPanel) IrisColors.AccentYellow else IrisColors.PillBg,
+                borderColor = if (showExifPanel) IrisColors.AccentYellow else IrisColors.BorderSubtle,
+                onClick = onToggleExifPanel,
+            )
+        }
     }
 }
 

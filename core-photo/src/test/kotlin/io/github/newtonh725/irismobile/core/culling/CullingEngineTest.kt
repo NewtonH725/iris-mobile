@@ -50,6 +50,25 @@ class CullingEngineTest {
             mapOf("A.RAF" to 999L, "A_1.RAF" to 100L),
         )
         assertEquals(CollisionResolution.SkipIdentical, candidateMatch)
+
+        // Case-insensitive match prevents silent overwrite on FAT32/exFAT SD cards
+        val caseDiffSkip = CollisionResolver.resolve(
+            "DSCF0001.JPG",
+            500L,
+            "/src",
+            "/dest",
+            mapOf("dscf0001.jpg" to 500L),
+        )
+        assertEquals(CollisionResolution.SkipIdentical, caseDiffSkip)
+
+        val caseDiffRename = CollisionResolver.resolve(
+            "DSCF0001.JPG",
+            500L,
+            "/src",
+            "/dest",
+            mapOf("dscf0001.jpg" to 999L),
+        )
+        assertEquals(CollisionResolution.UseTargetName("DSCF0001_1.JPG"), caseDiffRename)
     }
 
     @Test
