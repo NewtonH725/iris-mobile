@@ -45,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -58,8 +57,8 @@ import androidx.compose.ui.unit.sp
 import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.storage.IrisConfig
 import io.github.newtonh725.irismobile.ui.adaptive.IrisLayoutProfile
-import io.github.newtonh725.irismobile.ui.canvas.IrisCanvas
 import io.github.newtonh725.irismobile.ui.canvas.IrisCanvasController
+import io.github.newtonh725.irismobile.ui.canvas.IrisPhotoPager
 import io.github.newtonh725.irismobile.ui.components.ExifBottomSheet
 import io.github.newtonh725.irismobile.ui.components.ExifCullingPill
 import io.github.newtonh725.irismobile.ui.components.ExifSidebarPane
@@ -153,24 +152,19 @@ fun BoxScope.TabletMainScreen(
                                 )
                             }
                         } else {
-                            val isRejected = currentAsset?.culling?.pick == PickFlag.REJECTED
-                            if (decoded != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .alpha(if (isRejected) IrisColors.RejectedAlpha else 1f),
-                                ) {
-                                    IrisCanvas(
-                                        assetId = decoded.assetId,
-                                        bitmap = decoded.bitmap,
-                                        controller = canvasController,
-                                        onNextPhoto = callbacks.onNextPhoto,
-                                        onPreviousPhoto = callbacks.onPreviousPhoto,
-                                        onSingleTapInFit = callbacks.onSingleCanvasTapInFit,
-                                        onUserInteraction = callbacks.onUserInteraction,
-                                    )
-                                }
-                            }
+                            IrisPhotoPager(
+                                assets = state.filteredAssets,
+                                currentIndex = state.currentIndex,
+                                currentPhoto = decoded,
+                                canvasController = canvasController,
+                                getCachedFullPhoto = callbacks.getCachedFullPhoto,
+                                loadPagePhoto = callbacks.loadPagePhoto,
+                                getCachedThumbnail = callbacks.getCachedThumbnail,
+                                onPageChanged = callbacks.onPagerPageChanged,
+                                onPageSettled = callbacks.onPagerPageSettled,
+                                onSingleTapInFit = callbacks.onSingleCanvasTapInFit,
+                                onUserInteraction = callbacks.onUserInteraction,
+                            )
 
                             // Thumb-reachable culling rails on Single View edges
                             androidx.compose.animation.AnimatedVisibility(

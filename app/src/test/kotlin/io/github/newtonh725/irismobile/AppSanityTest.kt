@@ -109,4 +109,41 @@ class AppSanityTest {
         assertFalse(controller.isFitMode)
         assertEquals(1.0f, controller.scale, 0.001f)
     }
+
+    @Test
+    fun coordinatorCanvasControllerIsolatesPagesResetsSettledAndDetectsPanEdges() {
+        val coordinator = IrisCanvasController()
+        val page1 = coordinator.forAsset(101L)
+        val page2 = coordinator.forAsset(102L)
+
+        page1.updateGeometry(vpW = 1000f, vpH = 800f, imgW = 4000f, imgH = 3000f, resetToFit = true)
+        page2.updateGeometry(vpW = 1000f, vpH = 800f, imgW = 3000f, imgH = 4000f, resetToFit = true)
+
+        coordinator.bindActiveAsset(101L)
+        assertTrue(coordinator.isFitMode)
+
+        // Zoom page 1 to 1:1 (wider than viewport -> neither edge is reached while centered)
+        coordinator.toggleFitAndOneToOne()
+        assertFalse(coordinator.isFitMode)
+        assertFalse(page1.isFitMode)
+        assertTrue(page2.isFitMode)
+        assertFalse(coordinator.isAtLeftEdge())
+        assertFalse(coordinator.isAtRightEdge())
+
+        // Pan all the way right (+X) -> reaches left edge of photo
+        page1.panBy(androidx.compose.ui.geometry.Offset(5000f, 0f))
+        assertTrue(coordinator.isAtLeftEdge())
+        assertFalse(coordinator.isAtRightEdge())
+
+        // Pan all the way left (-X) -> reaches right edge of photo
+        page1.panBy(androidx.compose.ui.geometry.Offset(-10000f, 0f))
+        assertFalse(coordinator.isAtLeftEdge())
+        assertTrue(coordinator.isAtRightEdge())
+
+        // Settle onto page 2 -> page 1 resets back to Fit automatically
+        coordinator.onSettledAsset(102L)
+        assertTrue(page1.isFitMode)
+        assertTrue(coordinator.isFitMode)
+        assertEquals(0.2f, coordinator.fitScale, 0.001f)
+    }
 }

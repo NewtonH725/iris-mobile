@@ -85,7 +85,19 @@ class ImageCacheManager(
         }
     }
 
-    fun getCachedFull(assetId: Long): DecodedPhoto? = fullCache.get(assetId)
+    fun getCachedFull(assetId: Long): DecodedPhoto? =
+        fullCache.get(assetId)?.takeIf { !it.bitmap.isRecycled && it.bitmap.width > 0 && it.bitmap.height > 0 }
+
+    suspend fun getOrDecodeFullPreview(asset: PhotoAsset): DecodedPhoto? {
+        getCachedFull(asset.id)?.let { return it }
+        return withContext(fullDispatcher) {
+            decodeAndCacheFull(
+                asset = asset,
+                includeExtended = false,
+                isCancelled = { false },
+            )
+        }
+    }
 
     fun getCachedThumbnail(assetId: Long, maxEdge: Int): Bitmap? =
         thumbCache.get(thumbKey(assetId, maxEdge))
@@ -134,7 +146,11 @@ class ImageCacheManager(
         }
     }
 
-    fun selectPhoto(assets: List<PhotoAsset>, index: Int) {
+    fun selectPhoto(
+        assets: List<PhotoAsset>,
+        index: Int,
+        deferExtendedMetadata: Boolean = false,
+    ) {
         val epoch = requestEpoch.incrementAndGet()
         activeSelectionJob?.cancel()
         activePrefetchJob?.cancel()
@@ -147,11 +163,11 @@ class ImageCacheManager(
             return
         }
 
-        val cached = fullCache.get(target.id)
+        val cached = getCachedFull(target.id)
         if (cached != null) {
             _isDecodingSlow.value = false
             _currentPhoto.value = cached
-            if (extendedMetadataEnabled && !cached.isExtendedMetadataReady) {
+            if (!deferExtendedMetadata && extendedMetadataEnabled && !cached.isExtendedMetadataReady) {
                 scheduleExtendedMetadata(target, cached, epoch)
             }
             schedulePrefetch(assets, index, epoch)
@@ -170,7 +186,7 @@ class ImageCacheManager(
             val decoded = withContext(fullDispatcher) {
                 decodeAndCacheFull(
                     asset = target,
-                    includeExtended = extendedMetadataEnabled,
+                    includeExtended = !deferExtendedMetadata && extendedMetadataEnabled,
                     isCancelled = { requestEpoch.get() != epoch },
                 )
             }
@@ -180,7 +196,7 @@ class ImageCacheManager(
                 _isDecodingSlow.value = false
                 if (decoded != null) {
                     _currentPhoto.value = decoded
-                    if (extendedMetadataEnabled && !decoded.isExtendedMetadataReady) {
+                    if (!deferExtendedMetadata && extendedMetadataEnabled && !decoded.isExtendedMetadataReady) {
                         scheduleExtendedMetadata(target, decoded, epoch)
                     }
                 } else {
@@ -189,6 +205,16 @@ class ImageCacheManager(
                 }
                 schedulePrefetch(assets, index, epoch)
             }
+        }
+    }
+
+    fun hydrateExtendedMetadataIfNeeded(asset: PhotoAsset?) {
+        if (!extendedMetadataEnabled || asset == null) return
+        val current = _currentPhoto.value?.takeIf { it.assetId == asset.id }
+            ?: getCachedFull(asset.id)
+            ?: return
+        if (!current.isExtendedMetadataReady) {
+            scheduleExtendedMetadata(asset, current, requestEpoch.get())
         }
     }
 
@@ -348,7 +374,7 @@ class ImageCacheManager(
 
     private companion object {
         private const val SPINNER_THRESHOLD_MS = 120L
-        private const val PREFETCH_DEBOUNCE_MS = 30L
+        private const val PREFETCH_DEBOUNCE_MS = 10L
 
         private val PREFETCH_PLAN = listOf(
             PrefetchTarget(offset = +1, priority = 100),

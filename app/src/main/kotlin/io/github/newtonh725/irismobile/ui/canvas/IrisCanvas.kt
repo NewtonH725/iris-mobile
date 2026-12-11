@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -36,14 +35,15 @@ import kotlinx.coroutines.launch
 
 @Stable
 class IrisCanvasController {
-    var scale by mutableFloatStateOf(1f)
-        private set
-    var fitScale by mutableFloatStateOf(1f)
-        private set
-    var offset by mutableStateOf(Offset.Zero)
-        private set
-    var isHoldZoomActive by mutableStateOf(false)
-        private set
+    private var ownScale by mutableFloatStateOf(1f)
+    private var ownFitScale by mutableFloatStateOf(1f)
+    private var ownOffset by mutableStateOf(Offset.Zero)
+    private var ownIsHoldZoomActive by mutableStateOf(false)
+
+    private var activeAssetId: Long? = null
+    private var activeDelegate by mutableStateOf<IrisCanvasController?>(null)
+    private val pageControllers = LinkedHashMap<Long, IrisCanvasController>()
+
     var lastHoverPosition by mutableStateOf<Offset?>(null)
         internal set
 
@@ -52,6 +52,18 @@ class IrisCanvasController {
     private var viewportH: Float = 0f
     private var imageW: Float = 0f
     private var imageH: Float = 0f
+
+    val scale: Float
+        get() = activeDelegate?.scale ?: ownScale
+
+    val fitScale: Float
+        get() = activeDelegate?.fitScale ?: ownFitScale
+
+    val offset: Offset
+        get() = activeDelegate?.offset ?: ownOffset
+
+    val isHoldZoomActive: Boolean
+        get() = activeDelegate?.isHoldZoomActive ?: ownIsHoldZoomActive
 
     val minZoom: Float
         get() = fitScale
@@ -62,6 +74,57 @@ class IrisCanvasController {
     val isFitMode: Boolean
         get() = abs(scale - fitScale) <= fitScale * 0.015f
 
+    /**
+     * Returns (or creates) the isolated [IrisCanvasController] for [assetId], keeping per-page
+     * zoom/pan hoisted above adaptive layout switches (portrait <-> landscape / phone <-> tablet).
+     */
+    fun forAsset(assetId: Long): IrisCanvasController {
+        val existing = pageControllers[assetId]
+        if (existing != null) return existing
+        val created = IrisCanvasController()
+        pageControllers[assetId] = created
+        return created
+    }
+
+    fun bindActiveAsset(assetId: Long) {
+        activeAssetId = assetId
+        activeDelegate = forAsset(assetId)
+    }
+
+    fun onSettledAsset(assetId: Long) {
+        bindActiveAsset(assetId)
+        for ((id, ctrl) in pageControllers) {
+            if (id != assetId) {
+                ctrl.resetToFit()
+            }
+        }
+        if (pageControllers.size > MAX_CACHED_PAGE_CONTROLLERS) {
+            val iterator = pageControllers.entries.iterator()
+            while (iterator.hasNext() && pageControllers.size > MAX_CACHED_PAGE_CONTROLLERS) {
+                val entry = iterator.next()
+                if (entry.key != assetId) {
+                    iterator.remove()
+                }
+            }
+        }
+    }
+
+    fun isAtLeftEdge(tolerancePx: Float = 2f): Boolean {
+        val delegate = activeDelegate
+        if (delegate != null) return delegate.isAtLeftEdge(tolerancePx)
+        if (isFitMode || viewportW <= 0f || imageW <= 0f) return true
+        val maxDx = max(0f, (imageW * ownScale) / 2f - viewportW / 2f)
+        return maxDx <= tolerancePx || ownOffset.x >= maxDx - tolerancePx
+    }
+
+    fun isAtRightEdge(tolerancePx: Float = 2f): Boolean {
+        val delegate = activeDelegate
+        if (delegate != null) return delegate.isAtRightEdge(tolerancePx)
+        if (isFitMode || viewportW <= 0f || imageW <= 0f) return true
+        val maxDx = max(0f, (imageW * ownScale) / 2f - viewportW / 2f)
+        return maxDx <= tolerancePx || ownOffset.x <= -maxDx + tolerancePx
+    }
+
     internal fun updateGeometry(vpW: Float, vpH: Float, imgW: Float, imgH: Float, resetToFit: Boolean) {
         viewportW = vpW
         viewportH = vpH
@@ -70,27 +133,37 @@ class IrisCanvasController {
         if (vpW > 0f && vpH > 0f && imgW > 0f && imgH > 0f) {
             val newFit = min(vpW / imgW, vpH / imgH).coerceAtLeast(0.01f)
             val wasFit = isFitMode || resetToFit
-            fitScale = newFit
+            ownFitScale = newFit
             if (wasFit) {
-                scale = newFit
+                ownScale = newFit
                 rawPinchScale = newFit
-                offset = Offset.Zero
+                ownOffset = Offset.Zero
             } else {
-                scale = scale.coerceIn(newFit, maxZoom)
-                offset = clampOffset(offset, scale)
+                ownScale = ownScale.coerceIn(newFit, maxZoom)
+                ownOffset = clampOffset(ownOffset, ownScale)
             }
         }
     }
 
     fun resetToFit() {
-        isHoldZoomActive = false
-        scale = fitScale
-        rawPinchScale = fitScale
-        offset = Offset.Zero
+        val delegate = activeDelegate
+        if (delegate != null) {
+            delegate.resetToFit()
+            return
+        }
+        ownIsHoldZoomActive = false
+        ownScale = ownFitScale
+        rawPinchScale = ownFitScale
+        ownOffset = Offset.Zero
     }
 
     fun toggleFitAndOneToOne(focalPoint: Offset? = null) {
-        isHoldZoomActive = false
+        val delegate = activeDelegate
+        if (delegate != null) {
+            delegate.toggleFitAndOneToOne(focalPoint)
+            return
+        }
+        ownIsHoldZoomActive = false
         if (isFitMode) {
             val target = 1.0f.coerceIn(minZoom, maxZoom)
             zoomTo(target, focalPoint ?: lastHoverPosition ?: viewportCenter())
@@ -100,9 +173,14 @@ class IrisCanvasController {
     }
 
     fun setZoomDirect(targetScale: Float, focalPoint: Offset? = null) {
-        isHoldZoomActive = false
+        val delegate = activeDelegate
+        if (delegate != null) {
+            delegate.setZoomDirect(targetScale, focalPoint)
+            return
+        }
+        ownIsHoldZoomActive = false
         val clamped = targetScale.coerceIn(minZoom, maxZoom)
-        if (abs(clamped - fitScale) <= fitScale * 0.01f) {
+        if (abs(clamped - ownFitScale) <= ownFitScale * 0.01f) {
             resetToFit()
         } else {
             zoomTo(clamped, focalPoint ?: viewportCenter())
@@ -110,62 +188,67 @@ class IrisCanvasController {
     }
 
     fun stepZoom(factor: Float) {
-        val target = (scale * factor).coerceIn(minZoom, maxZoom)
+        val delegate = activeDelegate
+        if (delegate != null) {
+            delegate.stepZoom(factor)
+            return
+        }
+        val target = (ownScale * factor).coerceIn(minZoom, maxZoom)
         setZoomDirect(target, viewportCenter())
     }
 
     internal fun beginHoldOneToOne(focalPoint: Offset) {
         if (!isFitMode) return
-        isHoldZoomActive = true
+        ownIsHoldZoomActive = true
         val target = 1.0f.coerceIn(minZoom, maxZoom)
         zoomTo(target, focalPoint)
     }
 
     internal fun endHoldOneToOne() {
-        if (isHoldZoomActive) {
+        if (ownIsHoldZoomActive) {
             resetToFit()
         }
     }
 
     internal fun panBy(delta: Offset) {
-        offset = clampOffset(offset + delta, scale)
+        ownOffset = clampOffset(ownOffset + delta, ownScale)
     }
 
     internal fun applyPinch(zoomFactor: Float, panDelta: Offset, centroid: Offset, isStart: Boolean) {
         if (isStart) {
-            rawPinchScale = scale
+            rawPinchScale = ownScale
         }
         rawPinchScale = (rawPinchScale * zoomFactor).coerceIn(minZoom, maxZoom)
 
         // Magnetic snap at 100% (±4%) and Fit (±5%)
         val snapped = when {
             abs(rawPinchScale - 1.0f) <= 0.04f && 1.0f in minZoom..maxZoom -> 1.0f
-            abs(rawPinchScale - fitScale) <= fitScale * 0.05f -> fitScale
+            abs(rawPinchScale - ownFitScale) <= ownFitScale * 0.05f -> ownFitScale
             else -> rawPinchScale
         }
 
-        val oldScale = scale
+        val oldScale = ownScale
         if (oldScale > 0f) {
             val center = viewportCenter()
-            val v = centroid - (center + offset)
+            val v = centroid - (center + ownOffset)
             val newOffset = centroid - center - v * (snapped / oldScale) + panDelta
-            scale = snapped
-            offset = clampOffset(newOffset, snapped)
+            ownScale = snapped
+            ownOffset = clampOffset(newOffset, snapped)
         } else {
-            scale = snapped
-            offset = Offset.Zero
+            ownScale = snapped
+            ownOffset = Offset.Zero
         }
     }
 
     internal fun zoomByWheel(wheelDeltaY: Float, pointerPos: Offset) {
         val factor = if (wheelDeltaY < 0f) 1.15f else 1f / 1.15f
-        val target = (scale * factor).coerceIn(minZoom, maxZoom)
+        val target = (ownScale * factor).coerceIn(minZoom, maxZoom)
         val snapped = when {
             abs(target - 1.0f) <= 0.03f && 1.0f in minZoom..maxZoom -> 1.0f
-            target <= fitScale * 1.03f -> fitScale
+            target <= ownFitScale * 1.03f -> ownFitScale
             else -> target
         }
-        if (abs(snapped - fitScale) <= fitScale * 0.01f) {
+        if (abs(snapped - ownFitScale) <= ownFitScale * 0.01f) {
             resetToFit()
         } else {
             zoomTo(snapped, pointerPos)
@@ -173,13 +256,13 @@ class IrisCanvasController {
     }
 
     private fun zoomTo(newScale: Float, focalPoint: Offset) {
-        val oldScale = scale.coerceAtLeast(0.001f)
+        val oldScale = ownScale.coerceAtLeast(0.001f)
         val center = viewportCenter()
-        val v = focalPoint - (center + offset)
+        val v = focalPoint - (center + ownOffset)
         val newOffset = focalPoint - center - v * (newScale / oldScale)
-        scale = newScale
+        ownScale = newScale
         rawPinchScale = newScale
-        offset = clampOffset(newOffset, newScale)
+        ownOffset = clampOffset(newOffset, newScale)
     }
 
     private fun viewportCenter(): Offset = Offset(viewportW / 2f, viewportH / 2f)
@@ -195,22 +278,25 @@ class IrisCanvasController {
             y = candidate.y.coerceIn(-maxDy, maxDy),
         )
     }
+
+    private companion object {
+        private const val MAX_CACHED_PAGE_CONTROLLERS = 7
+    }
 }
 
 /**
  * Hardware-accelerated GPU canvas supporting pixel-accurate `1:1` zoom (`scale == 1f` ->
  * 1 image pixel = 1 physical display pixel), `160 ms` press-and-hold 100% loupe with drag,
- * double-tap Fit ↔ 100%, pinch-to-zoom with magnetic snap, horizontal swipe in Fit,
- * and trackpad/mouse wheel zoom.
+ * double-tap Fit ↔ 100%, pinch-to-zoom with magnetic snap, trackpad/mouse wheel zoom,
+ * and zero-friction gesture handoff to a parent [androidx.compose.foundation.pager.HorizontalPager].
  */
 @Composable
 fun IrisCanvas(
     assetId: Long,
     bitmap: Bitmap,
     controller: IrisCanvasController,
-    onNextPhoto: () -> Unit,
-    onPreviousPhoto: () -> Unit,
     onSingleTapInFit: () -> Unit,
+    isPagerScrolling: () -> Boolean = { false },
     onUserInteraction: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -219,14 +305,12 @@ fun IrisCanvas(
     val viewConfig = LocalViewConfiguration.current
     val scope = rememberCoroutineScope()
 
-    val latestNext by rememberUpdatedState(onNextPhoto)
-    val latestPrev by rememberUpdatedState(onPreviousPhoto)
     val latestSingleTap by rememberUpdatedState(onSingleTapInFit)
+    val latestIsPagerScrolling by rememberUpdatedState(isPagerScrolling)
     val latestUserInteraction by rememberUpdatedState(onUserInteraction)
 
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var lastResetKey by remember { mutableStateOf<Pair<Long, Bitmap>?>(null) }
-    var swipeVisualOffsetX by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(assetId, bitmap) {
         val key = assetId to bitmap
@@ -239,7 +323,6 @@ fun IrisCanvas(
                 imgH = bitmap.height.toFloat(),
                 resetToFit = true,
             )
-            swipeVisualOffsetX = 0f
         }
     }
 
@@ -252,7 +335,6 @@ fun IrisCanvas(
                 val shouldReset = lastResetKey != key && newSize.width > 0 && newSize.height > 0
                 if (shouldReset) {
                     lastResetKey = key
-                    swipeVisualOffsetX = 0f
                 }
                 controller.updateGeometry(
                     vpW = newSize.width.toFloat(),
@@ -304,17 +386,24 @@ fun IrisCanvas(
                         var movedBeyondSlop = false
                         var wasMultiTouch = false
                         var pinchStarted = false
+                        var handedOffToPager = false
+                        var decidedZoomGesture = false
                         var prevCentroid = downPos
                         var prevSpan = 0f
                         var prevSinglePos = downPos
                         var cumulativeDrag = Offset.Zero
-                        var isHorizontalSwipe = false
 
                         val startedInFit = controller.isFitMode
-                        if (startedInFit) {
+                        val startedAtLeftEdge = controller.isAtLeftEdge()
+                        val startedAtRightEdge = controller.isAtRightEdge()
+                        val pagerActiveOnPress = latestIsPagerScrolling()
+
+                        if (startedInFit && !pagerActiveOnPress) {
                             holdJob = scope.launch {
                                 delay(HOLD_ZOOM_DELAY_MS)
-                                controller.beginHoldOneToOne(downPos)
+                                if (!latestIsPagerScrolling()) {
+                                    controller.beginHoldOneToOne(downPos)
+                                }
                             }
                         }
 
@@ -334,15 +423,7 @@ fun IrisCanvas(
                                 holdJob?.cancel()
                                 if (controller.isHoldZoomActive) {
                                     controller.endHoldOneToOne()
-                                } else if (isHorizontalSwipe) {
-                                    val threshold = max(140f, size.width * 0.14f)
-                                    if (cumulativeDrag.x <= -threshold) {
-                                        latestNext()
-                                    } else if (cumulativeDrag.x >= threshold) {
-                                        latestPrev()
-                                    }
-                                    swipeVisualOffsetX = 0f
-                                } else if (!movedBeyondSlop && !wasMultiTouch) {
+                                } else if (!movedBeyondSlop && !wasMultiTouch && !handedOffToPager && !pagerActiveOnPress) {
                                     val sinceLast = downTime - lastTapTimeMs
                                     val dist = (downPos - lastTapPos).getDistance()
                                     if (sinceLast <= DOUBLE_TAP_TIMEOUT_MS && dist <= touchSlop * 3f) {
@@ -365,11 +446,13 @@ fun IrisCanvas(
 
                             if (pressed.size >= 2) {
                                 holdJob?.cancel()
+                                if (handedOffToPager || pressed.any { it.isConsumed }) {
+                                    handedOffToPager = true
+                                    continue
+                                }
                                 if (controller.isHoldZoomActive) {
                                     controller.endHoldOneToOne()
                                 }
-                                swipeVisualOffsetX = 0f
-                                isHorizontalSwipe = false
                                 wasMultiTouch = true
 
                                 val p0 = pressed[0].position
@@ -391,8 +474,17 @@ fun IrisCanvas(
                                 }
                                 latestUserInteraction()
                                 pressed.forEach { it.consume() }
-                            } else if (!wasMultiTouch) {
+                            } else if (wasMultiTouch) {
+                                // Keep consuming until all fingers lift so HorizontalPager does not jump
+                                pressed.forEach { it.consume() }
+                            } else {
                                 val current = pressed[0]
+                                if (current.isConsumed) {
+                                    holdJob?.cancel()
+                                    handedOffToPager = true
+                                    continue
+                                }
+
                                 val delta = current.position - prevSinglePos
                                 prevSinglePos = current.position
                                 cumulativeDrag += delta
@@ -407,18 +499,25 @@ fun IrisCanvas(
                                     latestUserInteraction()
                                     current.consume()
                                 } else if (!controller.isFitMode) {
-                                    controller.panBy(delta)
-                                    latestUserInteraction()
-                                    current.consume()
-                                } else if (movedBeyondSlop) {
-                                    if (!isHorizontalSwipe && abs(cumulativeDrag.x) > abs(cumulativeDrag.y) * 1.1f) {
-                                        isHorizontalSwipe = true
-                                    }
-                                    if (isHorizontalSwipe) {
-                                        swipeVisualOffsetX = cumulativeDrag.x * 0.35f
-                                        current.consume()
+                                    if (!handedOffToPager) {
+                                        if (!decidedZoomGesture && movedBeyondSlop) {
+                                            decidedZoomGesture = true
+                                            val isHorizontal = abs(cumulativeDrag.x) > abs(cumulativeDrag.y) * 1.25f
+                                            val wantPrev = startedAtLeftEdge && cumulativeDrag.x > 0f && isHorizontal
+                                            val wantNext = startedAtRightEdge && cumulativeDrag.x < 0f && isHorizontal
+                                            if (wantPrev || wantNext) {
+                                                handedOffToPager = true
+                                            }
+                                        }
+                                        if (!handedOffToPager) {
+                                            controller.panBy(delta)
+                                            latestUserInteraction()
+                                            current.consume()
+                                        }
                                     }
                                 }
+                                // In Fit mode with 1 finger: intentionally leave moves unconsumed so
+                                // HorizontalPager tracks the finger 1:1 immediately after touchSlop.
                             }
                         }
                     }
@@ -434,9 +533,8 @@ fun IrisCanvas(
             val currentScale = controller.scale
             val dstW = (imgW * currentScale).roundToInt().coerceAtLeast(1)
             val dstH = (imgH * currentScale).roundToInt().coerceAtLeast(1)
-            val extraX = if (controller.isFitMode) swipeVisualOffsetX else 0f
 
-            val topLeftX = (size.width / 2f + controller.offset.x + extraX - dstW / 2f).roundToInt()
+            val topLeftX = (size.width / 2f + controller.offset.x - dstW / 2f).roundToInt()
             val topLeftY = (size.height / 2f + controller.offset.y - dstH / 2f).roundToInt()
 
             val quality = when {

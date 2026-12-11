@@ -6,6 +6,7 @@ import io.github.newtonh725.irismobile.core.model.FilterMode
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.core.model.SortOrder
+import io.github.newtonh725.irismobile.decoder.DecodedPhoto
 import io.github.newtonh725.irismobile.ui.state.ActiveDialog
 
 /**
@@ -14,6 +15,8 @@ import io.github.newtonh725.irismobile.ui.state.ActiveDialog
  */
 @Immutable
 data class IrisScreenCallbacks(
+    val getCachedFullPhoto: (Long) -> DecodedPhoto?,
+    val loadPagePhoto: suspend (PhotoAsset) -> DecodedPhoto?,
     val getCachedThumbnail: (Long, Int) -> Bitmap?,
     val loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     val onOpenFolder: () -> Unit,
@@ -24,6 +27,8 @@ data class IrisScreenCallbacks(
     val onResetSelectedFolder: () -> Unit,
     val onRequestAllFilesAccess: () -> Unit,
     val onSelectIndex: (Int) -> Unit,
+    val onPagerPageChanged: (Int) -> Unit,
+    val onPagerPageSettled: (Int) -> Unit,
     val onOpenSingleFromGrid: (Int) -> Unit,
     val onNextPhoto: () -> Unit,
     val onPreviousPhoto: () -> Unit,

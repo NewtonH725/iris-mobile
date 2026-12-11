@@ -413,7 +413,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Navigation & View Mode ---
 
-    fun selectIndex(index: Int) {
+    fun selectIndex(index: Int, deferExtendedMetadata: Boolean = false) {
         val list = _uiState.value.filteredAssets
         if (list.isEmpty()) return
         val clamped = index.coerceIn(0, list.lastIndex)
@@ -424,9 +424,18 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         }
         _uiState.update { it.copy(currentIndex = clamped) }
         if (_uiState.value.viewMode == ViewMode.SINGLE) {
-            cacheManager.selectPhoto(list, clamped)
+            cacheManager.selectPhoto(list, clamped, deferExtendedMetadata = deferExtendedMetadata)
         }
         onUserInteraction()
+    }
+
+    fun onPagerPageChanged(index: Int) {
+        selectIndex(index, deferExtendedMetadata = true)
+    }
+
+    fun onPagerPageSettled(index: Int) {
+        val asset = _uiState.value.filteredAssets.getOrNull(index) ?: return
+        cacheManager.hydrateExtendedMetadataIfNeeded(asset)
     }
 
     fun nextPhoto() {
@@ -500,7 +509,13 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         return false
     }
 
-    // --- Thumbnails ---
+    // --- Thumbnails & Pager Previews ---
+
+    fun getCachedFullPhoto(assetId: Long): io.github.newtonh725.irismobile.decoder.DecodedPhoto? =
+        cacheManager.getCachedFull(assetId)
+
+    suspend fun getOrDecodeFullPreview(asset: PhotoAsset): io.github.newtonh725.irismobile.decoder.DecodedPhoto? =
+        cacheManager.getOrDecodeFullPreview(asset)
 
     fun getCachedThumbnail(assetId: Long, maxEdge: Int): Bitmap? =
         cacheManager.getCachedThumbnail(assetId, maxEdge)

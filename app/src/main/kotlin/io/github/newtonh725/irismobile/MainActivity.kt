@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
 
             val callbacks = remember(folderPicker, selectedFolderPicker, filePicker) {
                 IrisScreenCallbacks(
+                    getCachedFullPhoto = viewModel::getCachedFullPhoto,
+                    loadPagePhoto = viewModel::getOrDecodeFullPreview,
                     getCachedThumbnail = viewModel::getCachedThumbnail,
                     loadThumbnail = viewModel::getOrDecodeThumbnail,
                     onOpenFolder = { folderPicker.launch(null) },
@@ -97,7 +99,9 @@ class MainActivity : ComponentActivity() {
                     onUseLocalSelectedFolder = viewModel::useLocalSelectedFolder,
                     onResetSelectedFolder = viewModel::resetSelectedTargetFolder,
                     onRequestAllFilesAccess = { openAllFilesAccessSettings() },
-                    onSelectIndex = viewModel::selectIndex,
+                    onSelectIndex = { idx -> viewModel.selectIndex(idx) },
+                    onPagerPageChanged = viewModel::onPagerPageChanged,
+                    onPagerPageSettled = viewModel::onPagerPageSettled,
                     onOpenSingleFromGrid = viewModel::openSingleFromGrid,
                     onNextPhoto = viewModel::nextPhoto,
                     onPreviousPhoto = viewModel::previousPhoto,
