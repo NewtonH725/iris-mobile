@@ -61,6 +61,7 @@ import io.github.newtonh725.irismobile.ui.dialogs.GuideDialog
 import io.github.newtonh725.irismobile.ui.dialogs.ShortcutsDialog
 import io.github.newtonh725.irismobile.ui.state.ActiveDialog
 import io.github.newtonh725.irismobile.ui.state.FilterCounts
+import io.github.newtonh725.irismobile.ui.state.ViewMode
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
 
 @Composable
@@ -317,6 +318,16 @@ fun OverflowMenuButton(
     onSetCheckUpdatesOnStartup: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
     onOpenDialog: (ActiveDialog) -> Unit,
+    isPhone: Boolean = false,
+    autoAdvanceOnPick: Boolean = false,
+    isFullscreen: Boolean = false,
+    filmstripOpen: Boolean = false,
+    viewMode: ViewMode = ViewMode.SINGLE,
+    phoneGridColumns: Int = 3,
+    onToggleAutoAdvance: () -> Unit = {},
+    onToggleFullscreen: () -> Unit = {},
+    onToggleFilmstrip: () -> Unit = {},
+    onSetPhoneGridColumns: (Int) -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -346,6 +357,70 @@ fun OverflowMenuButton(
                     onClick = {},
                     enabled = false,
                 )
+                HorizontalDivider(color = IrisColors.BorderSubtle)
+            }
+
+            if (isPhone) {
+                DropdownMenuItem(
+                    text = { Text("Avanzamento automatico", color = IrisColors.TextPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (autoAdvanceOnPick) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                            contentDescription = null,
+                            tint = if (autoAdvanceOnPick) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                        )
+                    },
+                    onClick = {
+                        onToggleAutoAdvance()
+                    },
+                )
+                if (viewMode == ViewMode.SINGLE && !quickCullMode) {
+                    DropdownMenuItem(
+                        text = { Text("Filmstrip", color = IrisColors.TextPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (filmstripOpen) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                                contentDescription = null,
+                                tint = if (filmstripOpen) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            onToggleFilmstrip()
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("Schermo intero", color = IrisColors.TextPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isFullscreen) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                            contentDescription = null,
+                            tint = if (isFullscreen) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onToggleFullscreen()
+                    },
+                )
+                if (viewMode == ViewMode.GRID) {
+                    HorizontalDivider(color = IrisColors.BorderSubtle)
+                    for (cols in 2..5) {
+                        DropdownMenuItem(
+                            text = { Text("Colonne griglia: $cols", color = IrisColors.TextPrimary) },
+                            trailingIcon = {
+                                if (phoneGridColumns == cols) {
+                                    Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
+                                }
+                            },
+                            onClick = {
+                                expanded = false
+                                onSetPhoneGridColumns(cols)
+                            },
+                        )
+                    }
+                }
                 HorizontalDivider(color = IrisColors.BorderSubtle)
             }
 
@@ -447,7 +522,12 @@ fun OverflowMenuButton(
                 },
             )
             DropdownMenuItem(
-                text = { Text("Mostra barra culling touch", color = IrisColors.TextPrimary) },
+                text = {
+                    Text(
+                        if (isPhone) "Barra azioni culling" else "Mostra barra culling touch",
+                        color = IrisColors.TextPrimary,
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         imageVector = if (showThumbCullingRail) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,

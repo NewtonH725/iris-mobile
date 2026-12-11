@@ -71,6 +71,8 @@ fun IrisGridView(
     onOpenSingle: (Int) -> Unit,
     onRequestRemoveFromTarget: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    fixedColumns: Int? = null,
 ) {
     val gridState = rememberLazyGridState()
 
@@ -97,17 +99,25 @@ fun IrisGridView(
         return
     }
 
+    val spacing = if (compact) 4.dp else 10.dp
+    val horizontalPad = if (compact) 4.dp else 12.dp
+    val hideFilename = compact && (fixedColumns ?: 0) >= 4
+
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = thumbSizeDp.dp),
+        columns = if (fixedColumns != null) {
+            GridCells.Fixed(fixedColumns.coerceAtLeast(1))
+        } else {
+            GridCells.Adaptive(minSize = thumbSizeDp.dp)
+        },
         state = gridState,
         contentPadding = PaddingValues(
-            start = 12.dp,
-            end = 12.dp,
+            start = horizontalPad,
+            end = horizontalPad,
             top = contentTopPaddingDp.dp,
-            bottom = 24.dp,
+            bottom = if (compact) 12.dp else 24.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing),
+        horizontalArrangement = Arrangement.spacedBy(spacing),
         modifier = modifier.fillMaxSize(),
     ) {
         itemsIndexed(
@@ -119,6 +129,8 @@ fun IrisGridView(
                 asset = asset,
                 targetStatus = targetStatus,
                 selected = (index == selectedIndex),
+                compact = compact,
+                hideFilename = hideFilename,
                 getCachedThumbnail = getCachedThumbnail,
                 loadThumbnail = loadThumbnail,
                 onClick = { onSelectIndex(index) },
@@ -135,6 +147,8 @@ private fun IrisGridCard(
     asset: PhotoAsset,
     targetStatus: TargetAssetStatus,
     selected: Boolean,
+    compact: Boolean,
+    hideFilename: Boolean,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     onClick: () -> Unit,
@@ -157,9 +171,11 @@ private fun IrisGridCard(
         asset.culling.pick == PickFlag.PICKED || targetStatus.isBackedUp -> IrisColors.PickedGreen
         else -> IrisColors.BorderSubtle
     }
+    val cardRadius = if (compact) 6.dp else 10.dp
+    val outerRadius = if (compact) 8.dp else 12.dp
     val outerModifier = if (selected) {
         Modifier
-            .border(2.dp, IrisColors.AccentYellow, RoundedCornerShape(12.dp))
+            .border(2.dp, IrisColors.AccentYellow, RoundedCornerShape(outerRadius))
             .padding(2.dp)
     } else {
         Modifier
@@ -167,9 +183,9 @@ private fun IrisGridCard(
 
     Column(
         modifier = outerModifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(cardRadius))
             .background(IrisColors.SurfaceCard)
-            .border(2.dp, statusBorderColor, RoundedCornerShape(10.dp))
+            .border(if (compact) 1.5.dp else 2.dp, statusBorderColor, RoundedCornerShape(cardRadius))
             .combinedClickable(
                 onClick = onClick,
                 onDoubleClick = onDoubleClick,
@@ -288,29 +304,33 @@ private fun IrisGridCard(
         }
 
         // Card footer: truncated stem on left + yellow stars on right (hidden if 0)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = asset.stem,
-                color = IrisColors.TextPrimary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (asset.culling.rating > 0) {
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "★".repeat(asset.culling.rating),
-                    color = IrisColors.AccentYellow,
-                    fontSize = 10.sp,
-                )
+        if (!hideFilename || asset.culling.rating > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (compact) 5.dp else 8.dp, vertical = if (compact) 4.dp else 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (!hideFilename) {
+                    Text(
+                        text = asset.stem,
+                        color = IrisColors.TextPrimary,
+                        fontSize = if (compact) 10.sp else 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (asset.culling.rating > 0) {
+                    if (!hideFilename) Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "★".repeat(asset.culling.rating),
+                        color = IrisColors.AccentYellow,
+                        fontSize = if (compact) 9.sp else 10.sp,
+                    )
+                }
             }
         }
     }

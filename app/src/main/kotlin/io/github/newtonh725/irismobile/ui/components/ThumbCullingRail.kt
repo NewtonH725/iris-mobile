@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
 import io.github.newtonh725.irismobile.core.culling.TargetSyncState
@@ -87,57 +88,10 @@ fun ThumbCullingRightRail(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        when (targetStatus.state) {
-            TargetSyncState.COPIED -> {
-                RailActionButton(
-                    icon = Icons.Rounded.CloudDone,
-                    contentDescription = "In Target ✓ (tocca per rimuovere copia)",
-                    tint = IrisColors.PickedText,
-                    containerColor = IrisColors.PickedGreen,
-                    borderColor = IrisColors.PickedGreen,
-                    onClick = onTargetAction,
-                )
-            }
-            TargetSyncState.QUEUED,
-            TargetSyncState.COPYING -> {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(IrisColors.PillBg)
-                        .border(1.dp, IrisColors.AccentYellow, CircleShape)
-                        .clickable(onClick = onTargetAction)
-                        .padding(10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(
-                        color = IrisColors.AccentYellow,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            TargetSyncState.ERROR -> {
-                RailActionButton(
-                    icon = Icons.Rounded.ErrorOutline,
-                    contentDescription = "Errore copia Target (tocca per riprovare)",
-                    tint = IrisColors.RejectedRed,
-                    containerColor = IrisColors.PillBg,
-                    borderColor = IrisColors.RejectedRed,
-                    onClick = onTargetAction,
-                )
-            }
-            TargetSyncState.NOT_COPIED -> {
-                RailActionButton(
-                    icon = Icons.AutoMirrored.Rounded.DriveFileMove,
-                    contentDescription = "Copia in Target",
-                    tint = IrisColors.AccentYellow,
-                    containerColor = IrisColors.PillBg,
-                    borderColor = IrisColors.BorderSubtle,
-                    onClick = onTargetAction,
-                )
-            }
-        }
+        TargetRailButton(
+            targetStatus = targetStatus,
+            onTargetAction = onTargetAction,
+        )
         RailActionButton(
             icon = Icons.Rounded.Share,
             contentDescription = "Condividi / Apri RAW",
@@ -150,17 +104,85 @@ fun ThumbCullingRightRail(
 }
 
 @Composable
-private fun RailActionButton(
+internal fun TargetRailButton(
+    targetStatus: TargetAssetStatus,
+    onTargetAction: () -> Unit,
+    buttonSize: Dp = 44.dp,
+    iconSize: Dp = 22.dp,
+) {
+    when (targetStatus.state) {
+        TargetSyncState.COPIED -> {
+            RailActionButton(
+                icon = Icons.Rounded.CloudDone,
+                contentDescription = "In Target ✓ (tocca per rimuovere copia)",
+                tint = IrisColors.PickedText,
+                containerColor = IrisColors.PickedGreen,
+                borderColor = IrisColors.PickedGreen,
+                onClick = onTargetAction,
+                buttonSize = buttonSize,
+                iconSize = iconSize,
+            )
+        }
+        TargetSyncState.QUEUED,
+        TargetSyncState.COPYING -> {
+            Box(
+                modifier = Modifier
+                    .size(buttonSize)
+                    .clip(CircleShape)
+                    .background(IrisColors.PillBg)
+                    .border(1.dp, IrisColors.AccentYellow, CircleShape)
+                    .clickable(onClick = onTargetAction)
+                    .padding(10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    color = IrisColors.AccentYellow,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(iconSize - 2.dp),
+                )
+            }
+        }
+        TargetSyncState.ERROR -> {
+            RailActionButton(
+                icon = Icons.Rounded.ErrorOutline,
+                contentDescription = "Errore copia Target (tocca per riprovare)",
+                tint = IrisColors.RejectedRed,
+                containerColor = IrisColors.PillBg,
+                borderColor = IrisColors.RejectedRed,
+                onClick = onTargetAction,
+                buttonSize = buttonSize,
+                iconSize = iconSize,
+            )
+        }
+        TargetSyncState.NOT_COPIED -> {
+            RailActionButton(
+                icon = Icons.AutoMirrored.Rounded.DriveFileMove,
+                contentDescription = "Copia in Target",
+                tint = IrisColors.AccentYellow,
+                containerColor = IrisColors.PillBg,
+                borderColor = IrisColors.BorderSubtle,
+                onClick = onTargetAction,
+                buttonSize = buttonSize,
+                iconSize = iconSize,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun RailActionButton(
     icon: ImageVector,
     contentDescription: String,
     tint: Color,
     containerColor: Color,
     borderColor: Color,
     onClick: () -> Unit,
+    buttonSize: Dp = 44.dp,
+    iconSize: Dp = 22.dp,
 ) {
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(containerColor)
             .border(1.dp, borderColor, CircleShape)
@@ -172,7 +194,7 @@ private fun RailActionButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(iconSize),
         )
     }
 }

@@ -67,6 +67,7 @@ fun IrisFilmstrip(
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     onSelectIndex: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -84,12 +85,15 @@ fun IrisFilmstrip(
 
         LazyRow(
             state = listState,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(
+                horizontal = if (compact) 8.dp else 12.dp,
+                vertical = if (compact) 6.dp else 9.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(104.dp)
+                .height(if (compact) 72.dp else 104.dp)
                 .background(IrisColors.CanvasBg.copy(alpha = 0.86f))
                 .border(1.dp, IrisColors.BorderSubtle),
         ) {
@@ -102,6 +106,7 @@ fun IrisFilmstrip(
                     asset = asset,
                     targetStatus = targetStatus,
                     active = (index == currentIndex),
+                    compact = compact,
                     getCachedThumbnail = getCachedThumbnail,
                     loadThumbnail = loadThumbnail,
                     onClick = { onSelectIndex(index) },
@@ -116,6 +121,7 @@ private fun FilmstripCard(
     asset: PhotoAsset,
     targetStatus: TargetAssetStatus,
     active: Boolean,
+    compact: Boolean,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     onClick: () -> Unit,
@@ -140,7 +146,10 @@ private fun FilmstripCard(
 
     Box(
         modifier = Modifier
-            .size(width = 116.dp, height = 86.dp)
+            .size(
+                width = if (compact) 76.dp else 116.dp,
+                height = if (compact) 56.dp else 86.dp,
+            )
             .clip(RoundedCornerShape(8.dp))
             .background(IrisColors.SurfaceCard)
             .border(if (active) 2.5.dp else 1.5.dp, borderColor, RoundedCornerShape(8.dp))

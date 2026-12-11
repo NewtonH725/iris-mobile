@@ -8,9 +8,10 @@ Fast native Android RAW photo viewer and culling tool optimized for tablets and 
 - **GPU Canvas & Pixel-Accurate 1:1 Zoom**:
   - `160 ms` press-and-hold loupe to inspect 100% focus (drag to pan, release to snap back to Fit).
   - Double-tap / `Z` anchored Fit ↔ 100%, pinch-to-zoom with magnetic `100%` / `Fit` snap, logarithmic zoom bar, and crisp nearest-neighbor rendering above 200%.
-- **Tablet-First Adaptive UI**:
-  - 2-pane `320.dp` EXIF + live Rec.709 RGB histogram sidebar on tablets (`Expanded ≥ 840.dp`), modal bottom sheet on phones.
-  - Virtualized resizable grid (`140–320 dp`), animated horizontal filmstrip (`180 ms`), ergonomic thumb culling rails, and borderless fullscreen mode.
+- **Adaptive Dual UI (Smartphone & Tablet)**:
+  - Automatic window-based `sw600dp` detection in a single APK (`IrisLayoutProfile`), adapting seamlessly across phones (e.g. Pixel 9), foldables, split-screen, and large tablets (e.g. Galaxy Tab S10 Ultra).
+  - **Tablet**: 2-pane `320.dp` EXIF + live Rec.709 RGB histogram sidebar (`≥ 840.dp`), floating gradient top bar, edge thumb culling rails, bottom EXIF+zoom pill, and resizable grid (`140–320 dp`).
+  - **Smartphone**: one-hand portrait layout with compact two-line top bar, full-bleed unobstructed photo canvas, bottom thumb-zone culling bar (`48 dp` targets), fixed-column grid (`2–5`), compact filmstrip (`72 dp`), and modal EXIF bottom sheet (plus edge rails in landscape).
 - **Non-Destructive Culling & Safety**:
   - Atomic `.xmp` sidecars (`xmp:Rating`, `digiKam:PickLabel`) preserving `crs:*` and `darktable:*` tags verbatim.
   - Reversible `.iris_trash/` move, `Selezionate/` single & batch copy/move with byte-size dedup (`CollisionResolver`), 30-level `UndoManager`, and `FileProvider` RAW sharing (e.g., Lightroom Mobile).

@@ -12,15 +12,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
-import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.newtonh725.irismobile.ui.screen.IrisMainScreen
+import io.github.newtonh725.irismobile.ui.screen.IrisScreenCallbacks
 import io.github.newtonh725.irismobile.ui.state.IrisViewModel
 import io.github.newtonh725.irismobile.ui.theme.IrisTheme
 import io.github.newtonh725.irismobile.updater.ApkInstaller
@@ -29,7 +29,6 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private val viewModel: IrisViewModel by viewModels()
 
-    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -41,7 +40,6 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
-            val windowSizeClass = calculateWindowSizeClass(this)
 
             val folderPicker = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocumentTree(),
@@ -85,10 +83,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            IrisTheme {
-                IrisMainScreen(
-                    state = state,
-                    widthSizeClass = windowSizeClass.widthSizeClass,
+            val callbacks = remember(folderPicker, selectedFolderPicker, filePicker) {
+                IrisScreenCallbacks(
                     getCachedThumbnail = viewModel::getCachedThumbnail,
                     loadThumbnail = viewModel::getOrDecodeThumbnail,
                     onOpenFolder = { folderPicker.launch(null) },
@@ -109,6 +105,8 @@ class MainActivity : ComponentActivity() {
                     onToggleCullingPill = viewModel::toggleCullingPill,
                     onSetGridThumbSize = viewModel::setGridThumbSizeDp,
                     onAdjustGridThumbSize = viewModel::adjustGridThumbSize,
+                    onSetPhoneGridColumns = viewModel::setPhoneGridColumns,
+                    onAdjustPhoneGridColumns = viewModel::adjustPhoneGridColumns,
                     onToggleExifPanel = viewModel::toggleExifPanel,
                     onSetShowExifPanel = viewModel::setShowExifPanel,
                     onToggleFullscreen = viewModel::toggleFullscreen,
@@ -147,6 +145,13 @@ class MainActivity : ComponentActivity() {
                     onInstallUpdateNow = viewModel::startUpdateDownloadAndInstall,
                     onOpenUnknownSourcesSettings = { openUnknownSourcesSettings() },
                     onDismissUnknownSourcesDialog = viewModel::dismissUnknownSourcesDialog,
+                )
+            }
+
+            IrisTheme {
+                IrisMainScreen(
+                    state = state,
+                    callbacks = callbacks,
                 )
             }
         }

@@ -116,6 +116,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                             showExifPanel = cfg.exifPanelOpen,
                             filmstripOpen = cfg.filmstripOpen,
                             gridThumbSizeDp = cfg.gridThumbSizeDp,
+                            phoneGridColumns = cfg.phoneGridColumns,
                             checkUpdatesOnStartup = cfg.checkUpdatesOnStartup,
                             selectedTargetUri = cfg.selectedTargetUri,
                             selectedTargetDisplay = targetLabel,
@@ -520,6 +521,16 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun adjustGridThumbSize(deltaDp: Int) {
         setGridThumbSizeDp(_uiState.value.gridThumbSizeDp + deltaDp)
+    }
+
+    fun setPhoneGridColumns(columns: Int) {
+        val clamped = columns.coerceIn(IrisConfig.MIN_PHONE_GRID_COLUMNS, IrisConfig.MAX_PHONE_GRID_COLUMNS)
+        _uiState.update { it.copy(phoneGridColumns = clamped) }
+        viewModelScope.launch { configRepo.setPhoneGridColumns(clamped) }
+    }
+
+    fun adjustPhoneGridColumns(delta: Int) {
+        setPhoneGridColumns(_uiState.value.phoneGridColumns + delta)
     }
 
     fun setAutoHideTopBarFullscreen(enabled: Boolean) {

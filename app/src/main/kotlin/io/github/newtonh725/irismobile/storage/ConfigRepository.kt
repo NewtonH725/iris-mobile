@@ -15,6 +15,7 @@ data class IrisConfig(
     val exifPanelOpen: Boolean = false,
     val filmstripOpen: Boolean = false,
     val gridThumbSizeDp: Int = DEFAULT_GRID_THUMB_DP,
+    val phoneGridColumns: Int = DEFAULT_PHONE_GRID_COLUMNS,
     val checkUpdatesOnStartup: Boolean = true,
     val selectedTargetUri: String? = null,
     val autoHideTopBarFullscreen: Boolean = false,
@@ -28,6 +29,9 @@ data class IrisConfig(
         const val MIN_GRID_THUMB_DP = 140
         const val MAX_GRID_THUMB_DP = 320
         const val DEFAULT_GRID_THUMB_DP = 210
+        const val MIN_PHONE_GRID_COLUMNS = 2
+        const val MAX_PHONE_GRID_COLUMNS = 5
+        const val DEFAULT_PHONE_GRID_COLUMNS = 3
         const val LOCAL_SELEZIONATE_SENTINEL = "__LOCAL_SELEZIONATE__"
     }
 }
@@ -43,6 +47,8 @@ class ConfigRepository(private val context: Context) {
             filmstripOpen = prefs[KEY_FILMSTRIP_OPEN] ?: false,
             gridThumbSizeDp = (prefs[KEY_GRID_THUMB_SIZE_DP] ?: IrisConfig.DEFAULT_GRID_THUMB_DP)
                 .coerceIn(IrisConfig.MIN_GRID_THUMB_DP, IrisConfig.MAX_GRID_THUMB_DP),
+            phoneGridColumns = (prefs[KEY_PHONE_GRID_COLUMNS] ?: IrisConfig.DEFAULT_PHONE_GRID_COLUMNS)
+                .coerceIn(IrisConfig.MIN_PHONE_GRID_COLUMNS, IrisConfig.MAX_PHONE_GRID_COLUMNS),
             checkUpdatesOnStartup = prefs[KEY_CHECK_UPDATES_ON_STARTUP] ?: true,
             selectedTargetUri = prefs[KEY_SELECTED_TARGET_URI]?.takeIf { it.isNotBlank() },
             autoHideTopBarFullscreen = prefs[KEY_AUTO_HIDE_FULLSCREEN_TOPBAR] ?: false,
@@ -65,6 +71,11 @@ class ConfigRepository(private val context: Context) {
     suspend fun setGridThumbSizeDp(sizeDp: Int) {
         val clamped = sizeDp.coerceIn(IrisConfig.MIN_GRID_THUMB_DP, IrisConfig.MAX_GRID_THUMB_DP)
         context.irisConfigDataStore.edit { it[KEY_GRID_THUMB_SIZE_DP] = clamped }
+    }
+
+    suspend fun setPhoneGridColumns(columns: Int) {
+        val clamped = columns.coerceIn(IrisConfig.MIN_PHONE_GRID_COLUMNS, IrisConfig.MAX_PHONE_GRID_COLUMNS)
+        context.irisConfigDataStore.edit { it[KEY_PHONE_GRID_COLUMNS] = clamped }
     }
 
     suspend fun setCheckUpdatesOnStartup(enabled: Boolean) {
@@ -109,6 +120,7 @@ class ConfigRepository(private val context: Context) {
         private val KEY_EXIF_PANEL_OPEN = booleanPreferencesKey("exif_panel_open")
         private val KEY_FILMSTRIP_OPEN = booleanPreferencesKey("filmstrip_open")
         private val KEY_GRID_THUMB_SIZE_DP = intPreferencesKey("grid_thumb_size_dp")
+        private val KEY_PHONE_GRID_COLUMNS = intPreferencesKey("phone_grid_columns")
         private val KEY_CHECK_UPDATES_ON_STARTUP = booleanPreferencesKey("check_updates_on_startup")
         private val KEY_SELECTED_TARGET_URI = stringPreferencesKey("selected_target_uri")
         private val KEY_AUTO_HIDE_FULLSCREEN_TOPBAR = booleanPreferencesKey("auto_hide_fullscreen_topbar")

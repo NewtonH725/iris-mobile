@@ -34,7 +34,8 @@ In locale o in assenza delle variabili d'ambiente `IRIS_KEYSTORE_*`, `app/build.
 1. Verificare working tree pulito (`git status`) e assenza di file temporanei tracciati in `.tmp/` o segreti.
 2. Aggiornare `versionName` e incrementare `versionCode` in `app/build.gradle.kts`.
 3. Eseguire `python3 execution/verify_android_build.py` e confermare 100% verde.
-4. Aggiornare `directives/` se la release introduce modifiche architetturali o nuovi requisiti di permessi/SDK.
+4. Eseguire la verifica visiva su emulatore per entrambi i form factor (smartphone e tablet simulato) secondo `directives/adaptive_ui.md`.
+5. Aggiornare `directives/` se la release introduce modifiche architetturali o nuovi requisiti di permessi/SDK.
 
 ## Pubblicazione Automatica (CI/CD & `prepare_release.py`)
 1. Eseguire lo script canonico di rilascio:

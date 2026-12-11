@@ -136,6 +136,7 @@ data class IrisUiState(
     val showExifPanel: Boolean = false,
     val filmstripOpen: Boolean = false,
     val gridThumbSizeDp: Int = IrisConfig.DEFAULT_GRID_THUMB_DP,
+    val phoneGridColumns: Int = IrisConfig.DEFAULT_PHONE_GRID_COLUMNS,
     val showCullingPill: Boolean = true,
     val showThumbCullingRail: Boolean = true,
     val isFullscreen: Boolean = false,
