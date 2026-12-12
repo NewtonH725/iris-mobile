@@ -16,6 +16,8 @@ import io.github.newtonh725.irismobile.core.io.FileRef
 import io.github.newtonh725.irismobile.core.model.AssetKind
 import io.github.newtonh725.irismobile.core.model.ExifInfo
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
+import io.github.newtonh725.irismobile.core.model.PreviewTier
+import io.github.newtonh725.irismobile.core.model.RawPreviewIndex
 import io.github.newtonh725.irismobile.core.raw.JpegHeaderInspector
 import io.github.newtonh725.irismobile.core.raw.PreviewExtractor
 import io.github.newtonh725.irismobile.core.raw.PreviewResult
@@ -35,14 +37,16 @@ data class DecodedPhoto(
     val histogram: RgbHistogram,
     val sourceLabel: String,
     val isExtendedMetadataReady: Boolean = true,
+    val isProgressivePlaceholder: Boolean = false,
 )
 
 /**
- * Hardware-accelerated Android bitmap decoder backed by `:core-photo`'s zero-demosaic
- * [PreviewExtractor], with `FileDescriptor` subsampled decoding for microSD/SAF JPEGs,
- * `ImageDecoder` Android 12+ fallback (`ALLOCATOR_SOFTWARE` + `MEMORY_POLICY_LOW_RAM`),
- * `RecordingCanvas`-safe `4096 px` / `80 MB` `ARGB_8888` clamping, EXIF orientation normalization,
- * ICC color profile detection, and `< 2 ms` Rec.709 histogram sampling.
+ * Hardware-accelerated Android bitmap decoder backed by `:core-photo`'s Dual-Tier zero-demosaic
+ * [PreviewExtractor] (`RawPreviewIndex` offset cache), `FileDescriptor` subsampled decoding for
+ * microSD/SAF JPEGs, `RGB_565` single-pass thumbnail decoding, `ARGB_8888` capped (`4096 px` / `80 MB`)
+ * full-resolution decoding, `ImageDecoder` Android 12+ fallback (`ALLOCATOR_SOFTWARE` +
+ * `MEMORY_POLICY_LOW_RAM`), EXIF orientation normalization, ICC color profile detection,
+ * and `< 2 ms` Rec.709 histogram sampling.
  */
 class AndroidImageDecoder(
     private val context: Context,
@@ -51,74 +55,91 @@ class AndroidImageDecoder(
     fun decodeFull(
         asset: PhotoAsset,
         includeHistogramAndRawExif: Boolean = false,
+        cachedIndex: RawPreviewIndex? = null,
+        onIndexResolved: ((RawPreviewIndex) -> Unit)? = null,
         isCancelled: () -> Boolean = { false },
     ): DecodedPhoto? {
         return try {
-        if (isCancelled()) return null
-        var previewResult = PreviewExtractor.extract(asset) { ref ->
-            storage.openRandomAccess(ref)
-        }
-        if (isCancelled()) return null
-
-        var rawResult = decodeFullFromPreview(asset, previewResult)
-        if (rawResult == null && previewResult is PreviewResult.DirectStandardImage && asset.rawRef != null) {
             if (isCancelled()) return null
-            val rawOnlyAsset = asset.copy(kind = AssetKind.RAW_ONLY, jpgRef = null)
-            previewResult = PreviewExtractor.extract(rawOnlyAsset) { ref ->
+            var previewResult = PreviewExtractor.extract(
+                asset = asset,
+                tier = PreviewTier.FULL,
+                cachedIndex = cachedIndex,
+            ) { ref ->
                 storage.openRandomAccess(ref)
             }
+            notifyPreviewIndex(previewResult, onIndexResolved)
             if (isCancelled()) return null
-            rawResult = decodeFullFromPreview(rawOnlyAsset, previewResult)
-        }
 
-        if (isCancelled()) return null
-        val intermediate = rawResult ?: return null
-        val exif = extractCombinedExif(
-            asset = asset,
-            embeddedOrHeaderBytes = intermediate.exifOrIccBytes,
-            directRef = intermediate.directRef,
-            allowSlowRawFallback = includeHistogramAndRawExif,
-        )
-        if (isCancelled()) {
-            intermediate.bitmap.recycle()
-            return null
-        }
-        val orientedBmp = if (intermediate.alreadyOriented) {
-            intermediate.bitmap
-        } else {
-            applyExifOrientation(intermediate.bitmap, exif.orientation)
-        }
-        val finalBmp = normalizeAndClampBitmap(orientedBmp, MAX_FULL_DECODE_EDGE) ?: return null
-        if (isCancelled()) {
-            finalBmp.recycle()
-            return null
-        }
-        val histogram = if (includeHistogramAndRawExif) {
-            runCatching {
-                computeSampledHistogram(finalBmp)
-            }.getOrElse {
+            var rawResult = decodeFullFromPreview(asset, previewResult)
+            if (rawResult == null && previewResult is PreviewResult.DirectStandardImage && asset.rawRef != null) {
+                if (isCancelled()) return null
+                val rawOnlyAsset = asset.copy(kind = AssetKind.RAW_ONLY, jpgRef = null)
+                previewResult = PreviewExtractor.extract(
+                    asset = rawOnlyAsset,
+                    tier = PreviewTier.FULL,
+                    cachedIndex = cachedIndex,
+                ) { ref ->
+                    storage.openRandomAccess(ref)
+                }
+                notifyPreviewIndex(previewResult, onIndexResolved)
+                if (isCancelled()) return null
+                rawResult = decodeFullFromPreview(rawOnlyAsset, previewResult)
+            }
+
+            if (isCancelled()) return null
+            val intermediate = rawResult ?: return null
+            val exif = extractCombinedExif(
+                asset = asset,
+                embeddedOrHeaderBytes = intermediate.exifOrIccBytes,
+                directRef = intermediate.directRef,
+                allowSlowRawFallback = includeHistogramAndRawExif,
+            )
+            if (isCancelled()) {
+                intermediate.bitmap.recycle()
+                return null
+            }
+            val orientedBmp = if (intermediate.alreadyOriented) {
+                intermediate.bitmap
+            } else {
+                applyExifOrientation(intermediate.bitmap, exif.orientation)
+            }
+            val finalBmp = normalizeAndClampBitmap(
+                bitmap = orientedBmp,
+                maxEdge = MAX_FULL_DECODE_EDGE,
+                targetConfig = Bitmap.Config.ARGB_8888,
+            ) ?: return null
+            if (isCancelled()) {
+                finalBmp.recycle()
+                return null
+            }
+            val histogram = if (includeHistogramAndRawExif) {
+                runCatching {
+                    computeSampledHistogram(finalBmp)
+                }.getOrElse {
+                    HistogramEngine.computeFromArgb(IntArray(0))
+                }
+            } else {
                 HistogramEngine.computeFromArgb(IntArray(0))
             }
-        } else {
-            HistogramEngine.computeFromArgb(IntArray(0))
-        }
 
-        DecodedPhoto(
-            assetId = asset.id,
-            bitmap = finalBmp,
-            width = finalBmp.width,
-            height = finalBmp.height,
-            exif = exif,
-            histogram = histogram,
-            sourceLabel = intermediate.sourceLabel,
-            isExtendedMetadataReady = includeHistogramAndRawExif,
-        )
-    } catch (_: OutOfMemoryError) {
-        System.gc()
-        null
-    } catch (_: Throwable) {
-        null
-    }
+            DecodedPhoto(
+                assetId = asset.id,
+                bitmap = finalBmp,
+                width = finalBmp.width,
+                height = finalBmp.height,
+                exif = exif,
+                histogram = histogram,
+                sourceLabel = intermediate.sourceLabel,
+                isExtendedMetadataReady = includeHistogramAndRawExif,
+                isProgressivePlaceholder = false,
+            )
+        } catch (_: OutOfMemoryError) {
+            System.gc()
+            null
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     fun populateHistogramAndExtendedExif(
@@ -153,43 +174,71 @@ class AndroidImageDecoder(
     fun decodeThumbnail(
         asset: PhotoAsset,
         maxEdge: Int,
+        cachedIndex: RawPreviewIndex? = null,
+        onIndexResolved: ((RawPreviewIndex) -> Unit)? = null,
         isCancelled: () -> Boolean = { false },
     ): Bitmap? {
         return try {
-        if (isCancelled()) return null
-        var previewResult = PreviewExtractor.extract(asset) { ref ->
-            storage.openRandomAccess(ref)
-        }
-        if (isCancelled()) return null
-
-        var thumbIntermediate = decodeThumbFromPreview(asset, previewResult, maxEdge)
-        if (thumbIntermediate == null && previewResult is PreviewResult.DirectStandardImage && asset.rawRef != null) {
             if (isCancelled()) return null
-            val rawOnlyAsset = asset.copy(kind = AssetKind.RAW_ONLY, jpgRef = null)
-            previewResult = PreviewExtractor.extract(rawOnlyAsset) { ref ->
+            var previewResult = PreviewExtractor.extract(
+                asset = asset,
+                tier = PreviewTier.THUMBNAIL,
+                cachedIndex = cachedIndex,
+            ) { ref ->
                 storage.openRandomAccess(ref)
             }
+            notifyPreviewIndex(previewResult, onIndexResolved)
             if (isCancelled()) return null
-            thumbIntermediate = decodeThumbFromPreview(rawOnlyAsset, previewResult, maxEdge)
-        }
 
-        val intermediate = thumbIntermediate ?: return null
-        if (isCancelled()) {
-            intermediate.bitmap.recycle()
-            return null
+            var thumbIntermediate = decodeThumbFromPreview(asset, previewResult, maxEdge)
+            if (thumbIntermediate == null && previewResult is PreviewResult.DirectStandardImage && asset.rawRef != null) {
+                if (isCancelled()) return null
+                val rawOnlyAsset = asset.copy(kind = AssetKind.RAW_ONLY, jpgRef = null)
+                previewResult = PreviewExtractor.extract(
+                    asset = rawOnlyAsset,
+                    tier = PreviewTier.THUMBNAIL,
+                    cachedIndex = cachedIndex,
+                ) { ref ->
+                    storage.openRandomAccess(ref)
+                }
+                notifyPreviewIndex(previewResult, onIndexResolved)
+                if (isCancelled()) return null
+                thumbIntermediate = decodeThumbFromPreview(rawOnlyAsset, previewResult, maxEdge)
+            }
+
+            val intermediate = thumbIntermediate ?: return null
+            if (isCancelled()) {
+                intermediate.bitmap.recycle()
+                return null
+            }
+            val oriented = if (intermediate.alreadyOriented) {
+                intermediate.bitmap
+            } else {
+                applyExifOrientation(intermediate.bitmap, intermediate.orientation)
+            }
+            normalizeAndClampBitmap(
+                bitmap = oriented,
+                maxEdge = maxEdge,
+                targetConfig = Bitmap.Config.RGB_565,
+            )
+        } catch (_: OutOfMemoryError) {
+            System.gc()
+            null
+        } catch (_: Throwable) {
+            null
         }
-        val oriented = if (intermediate.alreadyOriented) {
-            intermediate.bitmap
-        } else {
-            applyExifOrientation(intermediate.bitmap, intermediate.orientation)
-        }
-        normalizeAndClampBitmap(oriented, maxEdge)
-    } catch (_: OutOfMemoryError) {
-        System.gc()
-        null
-    } catch (_: Throwable) {
-        null
     }
+
+    private fun notifyPreviewIndex(
+        result: PreviewResult,
+        onIndexResolved: ((RawPreviewIndex) -> Unit)?,
+    ) {
+        if (onIndexResolved == null) return
+        when (result) {
+            is PreviewResult.EmbeddedJpeg -> result.preview.previewIndex?.let(onIndexResolved)
+            is PreviewResult.RequiresPlatformFallback -> result.previewIndex?.let(onIndexResolved)
+            is PreviewResult.DirectStandardImage -> Unit
+        }
     }
 
     private data class DecodedBitmapWithState(
@@ -223,7 +272,11 @@ class AndroidImageDecoder(
                 "WEBP" -> "WEBP"
                 else -> ext.ifBlank { "IMG" }
             }
-            val decoded = decodeRefSubsampled(previewResult.ref, MAX_FULL_DECODE_EDGE) ?: return null
+            val decoded = decodeRefSubsampled(
+                ref = previewResult.ref,
+                maxEdge = MAX_FULL_DECODE_EDGE,
+                preferredConfig = Bitmap.Config.ARGB_8888,
+            ) ?: return null
             val headerBytes = if (ext == "JPG" || ext == "JPEG") {
                 storage.readBytes(previewResult.ref, maxBytes = ICC_HEADER_READ_BYTES)
             } else {
@@ -240,7 +293,13 @@ class AndroidImageDecoder(
 
         is PreviewResult.EmbeddedJpeg -> {
             val bytes = previewResult.preview.jpegBytes
-            val bmp = decodeBytesSubsampled(bytes, MAX_FULL_DECODE_EDGE) ?: return null
+            val bmp = decodeBytesSubsampled(
+                bytes = bytes,
+                maxEdge = MAX_FULL_DECODE_EDGE,
+                knownWidth = previewResult.preview.width,
+                knownHeight = previewResult.preview.height,
+                preferredConfig = Bitmap.Config.ARGB_8888,
+            ) ?: return null
             FullDecodeIntermediate(
                 bitmap = bmp,
                 sourceLabel = previewResult.preview.sourceLabel,
@@ -269,7 +328,11 @@ class AndroidImageDecoder(
         maxEdge: Int,
     ): ThumbDecodeIntermediate? = when (previewResult) {
         is PreviewResult.DirectStandardImage -> {
-            val decoded = decodeRefSubsampled(previewResult.ref, maxEdge) ?: return null
+            val decoded = decodeRefSubsampled(
+                ref = previewResult.ref,
+                maxEdge = maxEdge,
+                preferredConfig = Bitmap.Config.RGB_565,
+            ) ?: return null
             val orient = if (decoded.alreadyOriented) {
                 ExifInterface.ORIENTATION_NORMAL
             } else {
@@ -280,9 +343,26 @@ class AndroidImageDecoder(
 
         is PreviewResult.EmbeddedJpeg -> {
             val bytes = previewResult.preview.jpegBytes
-            val bmp = decodeBytesSubsampled(bytes, maxEdge) ?: return null
-            val orient = readExifOrientationFromBytes(bytes)
-            ThumbDecodeIntermediate(bmp, orient, alreadyOriented = false)
+            val dims = if (previewResult.preview.width != null && previewResult.preview.height != null) {
+                previewResult.preview.width to previewResult.preview.height
+            } else {
+                JpegHeaderInspector.inspectDimensions(bytes)?.let { it.width to it.height }
+            }
+            val bmp = decodeBytesSubsampled(
+                bytes = bytes,
+                maxEdge = maxEdge,
+                knownWidth = dims?.first,
+                knownHeight = dims?.second,
+                preferredConfig = Bitmap.Config.RGB_565,
+            ) ?: return null
+            val jpegOrient = readExifOrientationFromBytes(bytes)
+            val finalOrient = if (jpegOrient in 2..8) {
+                jpegOrient
+            } else {
+                previewResult.preview.previewIndex?.orientation?.takeIf { it in 2..8 }
+                    ?: ExifInterface.ORIENTATION_NORMAL
+            }
+            ThumbDecodeIntermediate(bmp, finalOrient, alreadyOriented = false)
         }
 
         is PreviewResult.RequiresPlatformFallback -> {
@@ -292,7 +372,12 @@ class AndroidImageDecoder(
         }
     }
 
-    private fun decodeRefSubsampled(ref: FileRef, maxEdge: Int): DecodedBitmapWithState? {
+    private fun decodeRefSubsampled(
+        ref: FileRef,
+        maxEdge: Int,
+        preferredConfig: Bitmap.Config,
+    ): DecodedBitmapWithState? {
+        val bytesPerPixel = if (preferredConfig == Bitmap.Config.RGB_565) 2L else 4L
         if (!isUriRef(ref)) {
             val fileBmp = runCatching {
                 val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -302,8 +387,8 @@ class AndroidImageDecoder(
                 if (srcW <= 0 || srcH <= 0) return@runCatching null
 
                 val decodeOpts = BitmapFactory.Options().apply {
-                    inSampleSize = calculateInSampleSize(srcW, srcH, maxEdge)
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inSampleSize = calculateInSampleSize(srcW, srcH, maxEdge, bytesPerPixel = bytesPerPixel)
+                    inPreferredConfig = preferredConfig
                     inMutable = false
                 }
                 BitmapFactory.decodeFile(ref.uriOrPath, decodeOpts)
@@ -327,8 +412,8 @@ class AndroidImageDecoder(
 
                 Os.lseek(fd, 0L, OsConstants.SEEK_SET)
                 val decodeOpts = BitmapFactory.Options().apply {
-                    inSampleSize = calculateInSampleSize(srcW, srcH, maxEdge)
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inSampleSize = calculateInSampleSize(srcW, srcH, maxEdge, bytesPerPixel = bytesPerPixel)
+                    inPreferredConfig = preferredConfig
                     inMutable = false
                 }
                 BitmapFactory.decodeFileDescriptor(fd, null, decodeOpts)
@@ -347,8 +432,8 @@ class AndroidImageDecoder(
             if (srcW <= 0 || srcH <= 0) return@runCatching null
 
             val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = calculateInSampleSize(srcW, srcH, maxEdge)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inSampleSize = calculateInSampleSize(srcW, srcH, maxEdge, bytesPerPixel = bytesPerPixel)
+                inPreferredConfig = preferredConfig
                 inMutable = false
             }
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -361,18 +446,32 @@ class AndroidImageDecoder(
         return decodeFallbackPlatform(ref, maxEdge)?.let { DecodedBitmapWithState(it, alreadyOriented = true) }
     }
 
-    private fun decodeBytesSubsampled(bytes: ByteArray, maxEdge: Int): Bitmap? = runCatching {
-        val boundsOpts = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
+    private fun decodeBytesSubsampled(
+        bytes: ByteArray,
+        maxEdge: Int,
+        knownWidth: Int? = null,
+        knownHeight: Int? = null,
+        preferredConfig: Bitmap.Config = Bitmap.Config.ARGB_8888,
+    ): Bitmap? = runCatching {
+        val bytesPerPixel = if (preferredConfig == Bitmap.Config.RGB_565) 2L else 4L
+        val srcW: Int
+        val srcH: Int
+        if (knownWidth != null && knownHeight != null && knownWidth > 0 && knownHeight > 0) {
+            srcW = knownWidth
+            srcH = knownHeight
+        } else {
+            val boundsOpts = BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
+            srcW = boundsOpts.outWidth
+            srcH = boundsOpts.outHeight
         }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
-        val srcW = boundsOpts.outWidth
-        val srcH = boundsOpts.outHeight
         if (srcW <= 0 || srcH <= 0) return null
 
         val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = calculateInSampleSize(srcW, srcH, maxEdge)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inSampleSize = calculateInSampleSize(srcW, srcH, maxEdge, bytesPerPixel = bytesPerPixel)
+            inPreferredConfig = preferredConfig
             inMutable = false
         }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
@@ -401,7 +500,11 @@ class AndroidImageDecoder(
         }
     }.getOrNull()
 
-    private fun normalizeAndClampBitmap(bitmap: Bitmap, maxEdge: Int): Bitmap? {
+    private fun normalizeAndClampBitmap(
+        bitmap: Bitmap,
+        maxEdge: Int,
+        targetConfig: Bitmap.Config = Bitmap.Config.ARGB_8888,
+    ): Bitmap? {
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
         var current = bitmap
 
@@ -419,9 +522,14 @@ class AndroidImageDecoder(
             }
         }
 
-        if (current.config != Bitmap.Config.ARGB_8888) {
+        val effectiveTarget = if (targetConfig == Bitmap.Config.RGB_565 && current.hasAlpha()) {
+            Bitmap.Config.ARGB_8888
+        } else {
+            targetConfig
+        }
+        if (current.config != effectiveTarget) {
             val copied = runCatching {
-                current.copy(Bitmap.Config.ARGB_8888, false)
+                current.copy(effectiveTarget, false)
             }.getOrNull()
             if (copied != null) {
                 if (copied !== current) current.recycle()
@@ -658,7 +766,7 @@ class AndroidImageDecoder(
 
     internal companion object {
         internal const val MAX_FULL_DECODE_EDGE: Int = 4096
-        internal const val SHARED_THUMB_DECODE_EDGE: Int = 320
+        internal const val SHARED_THUMB_DECODE_EDGE: Int = 360
         internal const val MAX_CANVAS_BITMAP_BYTES: Long = 80L * 1024L * 1024L
         private const val ICC_HEADER_READ_BYTES: Int = 512 * 1024
 
@@ -667,6 +775,7 @@ class AndroidImageDecoder(
             srcH: Int,
             maxEdge: Int,
             maxBytes: Long = MAX_CANVAS_BITMAP_BYTES,
+            bytesPerPixel: Long = 4L,
         ): Int {
             if (srcW <= 0 || srcH <= 0 || maxEdge <= 0) return 1
             val longEdge = max(srcW, srcH)
@@ -675,7 +784,7 @@ class AndroidImageDecoder(
                 sampleSize *= 2
             }
             while (((srcW / sampleSize).coerceAtLeast(1)).toLong() *
-                ((srcH / sampleSize).coerceAtLeast(1)).toLong() * 4L > maxBytes
+                ((srcH / sampleSize).coerceAtLeast(1)).toLong() * bytesPerPixel > maxBytes
             ) {
                 sampleSize *= 2
             }

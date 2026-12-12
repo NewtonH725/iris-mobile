@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -40,6 +41,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -373,11 +375,17 @@ fun OverflowMenuButton(
     onSetPhoneGridColumns: (Int) -> Unit = {},
     onToggleExifPanel: () -> Unit = {},
     onSetGridThumbSize: (Int) -> Unit = {},
+    diskCacheSizeBytes: Long = 0L,
+    onClearCache: () -> Unit = {},
+    onRefreshDiskCacheSize: () -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
 
     Box {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = {
+            onRefreshDiskCacheSize()
+            expanded = true
+        }) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = "Menu opzioni",
@@ -571,6 +579,26 @@ fun OverflowMenuButton(
                 onClick = {
                     expanded = false
                     onEmptyTrash()
+                },
+            )
+
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Pulisci cache", color = IrisColors.TextPrimary)
+                        if (diskCacheSizeBytes > 0L) {
+                            Text(
+                                text = "Anteprime cartelle · ${formatDiskCacheSize(diskCacheSizeBytes)}",
+                                color = IrisColors.TextSecondary,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                },
+                leadingIcon = { Icon(Icons.Outlined.CleaningServices, null, tint = IrisColors.TextSecondary) },
+                onClick = {
+                    expanded = false
+                    onClearCache()
                 },
             )
 
@@ -815,5 +843,15 @@ fun IrisDialogs(
         ActiveDialog.GUIDE -> GuideDialog(onDismiss = onDismiss)
         ActiveDialog.SHORTCUTS -> ShortcutsDialog(onDismiss = onDismiss)
         ActiveDialog.ABOUT -> AboutDialog(onDismiss = onDismiss)
+    }
+}
+
+private fun formatDiskCacheSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 100.0) {
+        "${mb.toInt()} MB"
+    } else {
+        String.format(java.util.Locale.US, "%.1f MB", mb)
     }
 }

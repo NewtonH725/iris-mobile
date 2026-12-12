@@ -68,6 +68,7 @@ fun IrisFilmstrip(
     onSelectIndex: (Int) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    cacheGeneration: Long = 0L,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -109,6 +110,7 @@ fun IrisFilmstrip(
                     compact = compact,
                     getCachedThumbnail = getCachedThumbnail,
                     loadThumbnail = loadThumbnail,
+                    cacheGeneration = cacheGeneration,
                     onClick = { onSelectIndex(index) },
                 )
             }
@@ -124,13 +126,14 @@ private fun FilmstripCard(
     compact: Boolean,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
+    cacheGeneration: Long,
     onClick: () -> Unit,
 ) {
-    var thumb by remember(asset.id) {
+    var thumb by remember(asset.id, cacheGeneration) {
         mutableStateOf(getCachedThumbnail(asset.id, FILMSTRIP_THUMB_EDGE))
     }
 
-    LaunchedEffect(asset.id) {
+    LaunchedEffect(asset.id, cacheGeneration) {
         if (thumb == null) {
             thumb = loadThumbnail(asset, FILMSTRIP_THUMB_EDGE)
         }

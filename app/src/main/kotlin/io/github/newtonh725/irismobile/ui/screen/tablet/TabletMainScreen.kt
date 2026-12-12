@@ -123,7 +123,9 @@ fun BoxScope.TabletMainScreen(
                             thumbSizeDp = state.gridThumbSizeDp,
                             contentTopPaddingDp = if (showTopBar) 80 else 16,
                             getCachedThumbnail = callbacks.getCachedThumbnail,
+                            loadDiskCachedThumbnail = callbacks.loadDiskCachedThumbnail,
                             loadThumbnail = callbacks.loadThumbnail,
+                            cacheGeneration = state.cacheGeneration,
                             onSelectIndex = callbacks.onSelectIndex,
                             onOpenSingle = callbacks.onOpenSingleFromGrid,
                             onRequestRemoveFromTarget = callbacks.onRequestRemoveTargetCopy,
@@ -160,6 +162,8 @@ fun BoxScope.TabletMainScreen(
                                 getCachedFullPhoto = callbacks.getCachedFullPhoto,
                                 loadPagePhoto = callbacks.loadPagePhoto,
                                 getCachedThumbnail = callbacks.getCachedThumbnail,
+                                loadDiskCachedThumbnail = callbacks.loadDiskCachedThumbnail,
+                                cacheGeneration = state.cacheGeneration,
                                 onPageChanged = callbacks.onPagerPageChanged,
                                 onPageSettled = callbacks.onPagerPageSettled,
                                 onSingleTapInFit = callbacks.onSingleCanvasTapInFit,
@@ -388,6 +392,7 @@ fun BoxScope.TabletMainScreen(
                 getCachedThumbnail = callbacks.getCachedThumbnail,
                 loadThumbnail = callbacks.loadThumbnail,
                 onSelectIndex = callbacks.onSelectIndex,
+                cacheGeneration = state.cacheGeneration,
             )
         }
 
@@ -773,6 +778,9 @@ private fun TabletTopAppBarOverlay(
                 showTabletGridSizeOption = !showGridSizeSlider,
                 gridThumbSizeDp = state.gridThumbSizeDp,
                 onSetGridThumbSize = callbacks.onSetGridThumbSize,
+                diskCacheSizeBytes = state.diskCacheSizeBytes,
+                onClearCache = callbacks.onClearCache,
+                onRefreshDiskCacheSize = callbacks.onRefreshDiskCacheSize,
             )
         }
     }

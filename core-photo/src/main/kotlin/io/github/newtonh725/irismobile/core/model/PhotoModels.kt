@@ -149,3 +149,22 @@ public enum class FilterMode {
     MIN_RATING_3,
     RATING_5,
 }
+
+public enum class PreviewTier {
+    THUMBNAIL,
+    FULL,
+}
+
+public data class RawPreviewIndex(
+    public val smallOffset: Long? = null,
+    public val smallLen: Int? = null,
+    public val fullOffset: Long? = null,
+    public val fullLen: Int? = null,
+    public val orientation: Int = 1,
+    public val sourceLabel: String = "",
+) {
+    public fun hasSliceFor(tier: PreviewTier): Boolean = when (tier) {
+        PreviewTier.THUMBNAIL -> smallOffset != null && (smallLen ?: 0) >= 4
+        PreviewTier.FULL -> fullOffset != null && (fullLen ?: 0) >= 4
+    }
+}

@@ -278,6 +278,9 @@ internal fun PhoneTopBar(
                 onToggleFilmstrip = callbacks.onToggleFilmstrip,
                 onSetPhoneGridColumns = callbacks.onSetPhoneGridColumns,
                 onToggleExifPanel = callbacks.onToggleExifPanel,
+                diskCacheSizeBytes = state.diskCacheSizeBytes,
+                onClearCache = callbacks.onClearCache,
+                onRefreshDiskCacheSize = callbacks.onRefreshDiskCacheSize,
             )
         }
     }

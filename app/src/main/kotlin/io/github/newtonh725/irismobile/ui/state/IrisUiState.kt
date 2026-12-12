@@ -159,6 +159,8 @@ data class IrisUiState(
     val canUndo: Boolean = false,
     val activeDialog: ActiveDialog = ActiveDialog.NONE,
     val trashStats: TrashStats = TrashStats(0, 0L),
+    val diskCacheSizeBytes: Long = 0L,
+    val cacheGeneration: Long = 0L,
     val snackbarNotice: SnackbarNotice? = null,
     val availableUpdate: ReleaseInfo? = null,
     val isDownloadingUpdate: Boolean = false,

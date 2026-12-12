@@ -298,6 +298,7 @@ fun IrisCanvas(
     onSingleTapInFit: () -> Unit,
     isPagerScrolling: () -> Boolean = { false },
     onUserInteraction: () -> Unit = {},
+    isProgressivePlaceholder: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
@@ -311,17 +312,20 @@ fun IrisCanvas(
 
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var lastResetKey by remember { mutableStateOf<Pair<Long, Bitmap>?>(null) }
+    var lastAssetId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(assetId, bitmap) {
         val key = assetId to bitmap
         if (viewportSize.width > 0 && viewportSize.height > 0 && lastResetKey != key) {
+            val isSameAssetSwap = (lastAssetId == assetId)
             lastResetKey = key
+            lastAssetId = assetId
             controller.updateGeometry(
                 vpW = viewportSize.width.toFloat(),
                 vpH = viewportSize.height.toFloat(),
                 imgW = bitmap.width.toFloat(),
                 imgH = bitmap.height.toFloat(),
-                resetToFit = true,
+                resetToFit = !isSameAssetSwap || controller.isFitMode,
             )
         }
     }
@@ -333,15 +337,17 @@ fun IrisCanvas(
                 viewportSize = newSize
                 val key = assetId to bitmap
                 val shouldReset = lastResetKey != key && newSize.width > 0 && newSize.height > 0
+                val isSameAssetSwap = (lastAssetId == assetId)
                 if (shouldReset) {
                     lastResetKey = key
+                    lastAssetId = assetId
                 }
                 controller.updateGeometry(
                     vpW = newSize.width.toFloat(),
                     vpH = newSize.height.toFloat(),
                     imgW = bitmap.width.toFloat(),
                     imgH = bitmap.height.toFloat(),
-                    resetToFit = shouldReset,
+                    resetToFit = shouldReset && (!isSameAssetSwap || controller.isFitMode),
                 )
             }
             .pointerInput(assetId, bitmap) {
@@ -538,6 +544,7 @@ fun IrisCanvas(
             val topLeftY = (size.height / 2f + controller.offset.y - dstH / 2f).roundToInt()
 
             val quality = when {
+                isProgressivePlaceholder -> FilterQuality.Medium
                 currentScale > 2.0f -> FilterQuality.None
                 currentScale <= 1.0f -> FilterQuality.High
                 else -> FilterQuality.Medium

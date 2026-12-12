@@ -49,7 +49,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -71,6 +73,7 @@ import io.github.newtonh725.irismobile.ui.theme.badgeColors
 import io.github.newtonh725.irismobile.ui.theme.badgeLabel
 
 private const val THUMB_DECODE_EDGE = AndroidImageDecoder.SHARED_THUMB_DECODE_EDGE
+private const val FLING_DEBOUNCE_MS = 80L
 
 @Composable
 fun IrisGridView(
@@ -80,7 +83,9 @@ fun IrisGridView(
     thumbSizeDp: Int,
     contentTopPaddingDp: Int,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
+    loadDiskCachedThumbnail: suspend (PhotoAsset, Int) -> Bitmap? = { _, _ -> null },
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
+    cacheGeneration: Long = 0L,
     onSelectIndex: (Int) -> Unit,
     onOpenSingle: (Int) -> Unit,
     onRequestRemoveFromTarget: (Long) -> Unit,
@@ -152,7 +157,10 @@ fun IrisGridView(
                 selected = (index == selectedIndex),
                 compact = compact,
                 hideFilename = hideFilename,
+                cacheGeneration = cacheGeneration,
+                isScrollInProgress = { gridState.isScrollInProgress },
                 getCachedThumbnail = getCachedThumbnail,
+                loadDiskCachedThumbnail = loadDiskCachedThumbnail,
                 loadThumbnail = loadThumbnail,
                 onClick = { onSelectIndex(index) },
                 onDoubleClick = { onOpenSingle(index) },
@@ -177,7 +185,10 @@ private fun IrisGridCard(
     selected: Boolean,
     compact: Boolean,
     hideFilename: Boolean,
+    cacheGeneration: Long,
+    isScrollInProgress: () -> Boolean,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
+    loadDiskCachedThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     onClick: () -> Unit,
     onDoubleClick: () -> Unit,
@@ -190,14 +201,26 @@ private fun IrisGridCard(
     onShare: (() -> Unit)?,
     onTrash: (() -> Unit)?,
 ) {
-    var thumbBitmap by remember(asset.id) {
+    var thumbBitmap by remember(asset.id, cacheGeneration) {
         mutableStateOf(getCachedThumbnail(asset.id, THUMB_DECODE_EDGE))
     }
     var contextMenuExpanded by remember { mutableStateOf(false) }
+    val latestIsScrollInProgress by rememberUpdatedState(isScrollInProgress)
 
-    LaunchedEffect(asset.id) {
+    LaunchedEffect(asset.id, cacheGeneration) {
         if (thumbBitmap == null) {
-            thumbBitmap = loadThumbnail(asset, THUMB_DECODE_EDGE)
+            val diskHit = loadDiskCachedThumbnail(asset, THUMB_DECODE_EDGE)
+            if (diskHit != null) {
+                thumbBitmap = diskHit
+            } else {
+                if (latestIsScrollInProgress()) {
+                    while (latestIsScrollInProgress()) {
+                        delay(40L)
+                    }
+                    delay(FLING_DEBOUNCE_MS)
+                }
+                thumbBitmap = loadThumbnail(asset, THUMB_DECODE_EDGE)
+            }
         }
     }
 

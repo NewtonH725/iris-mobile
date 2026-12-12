@@ -59,7 +59,7 @@ class AndroidPhotoStorage(
                     excludedDir = excludedPosixDir,
                 )
                 val xmpCount = entries.count { it.name.endsWith(".xmp", ignoreCase = true) }
-                val deferXmp = xmpCount > 8
+                val deferXmp = xmpCount > 0
                 val assets = FolderScanner.scan(
                     entries = entries,
                     sortOrder = sortOrder,

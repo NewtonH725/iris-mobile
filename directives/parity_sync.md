@@ -15,8 +15,10 @@
   - ID univoci monotonici `AtomicLong` al posto di `fnv1a64(stem)` per evitare collisioni tra sottocartelle diverse o risincronizzazioni.
   - `FolderScanner.compareAssets()` ordina `NATURAL_NAME` per `(relativeParent, stem)` e `MODIFIED_TIME` per `(modifiedTsSeconds, relativeParent, stem)`.
 - **Estrattori RAW & Colore**:
-  - `TiffPreviewExtractor`: aggiunto supporto al tipo TIFF `13` (`IFD`, 4 byte) per attraversare correttamente i `SubIFDs` (`0x014A`) in DNG/RAW.
+  - `TiffPreviewExtractor`: aggiunto supporto al tipo TIFF `13` (`IFD`, 4 byte) per attraversare correttamente i `SubIFDs` (`0x014A`) in DNG/RAW, prefetch header iniziale in **1 lettura da 64 KB**, selezione Dual-Tier (`PreviewTier.THUMBNAIL >= 320 px` vs `PreviewTier.FULL >= 800 px`) e `RawPreviewIndex` riutilizzabile via `cachedIndex`.
+  - `RafFastPath` e `Cr3PreviewExtractor`: allineati a `PreviewTier` (`THMB >= 320 px` vs `PRVW >= 800 px` per CR3) e bypass tramite `cachedIndex`.
   - `JpegHeaderInspector.inspectEmbeddedColorProfile()`: distingue assenza di chunk `APP2 ICC_PROFILE` (`null`) da profilo `sRGB` esplicito, consentendo il fallback al tag EXIF `ColorSpace`.
+- **Chiave Cache Deterministica**: `ThumbCacheKey` (SHA-256 esadecimale da URI/percorso normalizzato, byte size e timestamp modifica).
 - **Culling, Collisioni, XMP & Thread-Safety**:
   - `CollisionResolver`: lookup case-insensitive dei file di destinazione contro sovrascritture silenziose su schede SD FAT32/exFAT.
   - `UndoManager`: sincronizzazione thread-safe con lock interno su tutte le operazioni (`push`, `pop`, `peek`, `clear`, `size`, `canUndo`).
@@ -26,7 +28,7 @@
 ### 2. `:app` — Storage, Coda I/O, Decoder & Cache
 - **Scansione ricorsiva POSIX/SAF & esclusione cartella Target (`v1.6.0`)**:
   - `PosixStorageBackend.listDirectoryEntries(recursive = true, excludedDir)` attraversa le sottocartelle non nascoste, previene cicli symlink (saltando directory symlink come su Desktop) ed esclude l'eventuale sottocartella Target attiva.
-  - `SafStorageBackend.listTreeEntries(recursive = true, excludedDocId, excludedSubDirName)` attraversa iterativamente le sottocartelle SAF popolando `relativeParent` e la cache `subDirCache`.
+  - `SafStorageBackend.listTreeEntries(recursive = true, excludedDocId, excludedSubDirName)` attraversa iterativamente le sottocartelle SAF tramite singola `ContentResolver.query()` su `DocumentsContract.buildChildDocumentsUriUsingTree` con sole 4 colonne (`ID`, `DISPLAY_NAME`, `SIZE`, `LAST_MODIFIED`, oltre a MIME fallback interno) popolando `relativeParent` e `subDirCache`; in `AndroidPhotoStorage`/`IrisViewModel` l'idratazione `.xmp` avviene in background a batch reattivi da 50 asset senza bloccare il primo frame.
   - `AndroidPhotoStorage.openTree(..., selectedTargetUri)` esclude automaticamente `Selezionate/` (con sentinella locale) o la cartella Target personalizzata se interna alla cartella sorgente.
 - **Integrità File, Sidecar & Coda (`v1.5.0` hardening)**:
   - `AndroidCullingExecutor`: scrittura `.xmp` e raccolta file sincronizzati nella reale sottocartella dell'asset (`relativeParent`) anziché sempre in root; guardia `SameDirectoryBlocked` corretta anche su SAF tramite ID canonico `authority|docId`; `syncXmpInTarget` non ricrea directory Target eliminate; rollback XMP Target solo se appena creato; tracciamento `FileRef` anche su `SkipIdentical` nei batch; copia/ripristino SAF `.iris_trash/` verificata per dimensione byte e con controllo collisioni in restore; prevenzione duplicati `.xmp` su SAF in `writeOrCreateDocumentInParent`.
@@ -35,7 +37,7 @@
   - Fix doppia rotazione EXIF in `AndroidImageDecoder`: `ImageDecoder.decodeBitmap` (`alreadyOriented = true`) non viene più ruotato una seconda volta da `applyExifOrientation`.
   - Supporto completo tag `ExifInterface.TAG_COLOR_SPACE` (`sRGB`, `Adobe RGB`, `Uncalibrated`) con override da `APP2 ICC_PROFILE`.
   - `populateHistogramAndExtendedExif`: backfill completo di tutti i campi EXIF mancanti (`cameraModel`, `lensModel`, `focalLengthMm`, `focalLength35mm`, `shutterSpeed`, `aperture`, `iso`, `colorProfile`, `dateTaken`).
-  - `ImageCacheManager`: prefetch parallelo sui 2 worker di `fullDispatcher`, deduplicazione in-flight con `CompletableDeferred` (eliminata la race `delay(40)`), guardia dimensione massima prima di `LruCache.put`, e pulizia `_currentPhoto` + evento `decodeErrors` su fallimento decodifica.
+  - `ImageCacheManager` & `DiskThumbnailCache`: cache persistente WebP lossy q=80 (`iris_thumbs/`, `360 px` già ruotati EXIF, budget 512 MB con eviction LRU throttled), decodifica miniature `RGB_565` single-pass (`ARGB_8888` solo per Vista Singola), coda miniatura LIFO + riuso `RawPreviewIndex`, prefetch parallelo sui 2 worker di `fullDispatcher`, deduplicazione in-flight con `CompletableDeferred`, **rendering progressivo a 2 stadi** in Vista Singola (placeholder miniatura RAM/Disco + swap trasparente alla Full Preview), guardia dimensione massima prima di `LruCache.put`, e pulizia `_currentPhoto` + evento `decodeErrors` su fallimento decodifica.
 
 ### 3. `:app` — ViewModel, Canvas, UI Adattiva, Scorciatoie & Guida
 - **Fullscreen 2s vs 5s & Interazioni**:
@@ -51,7 +53,8 @@
   - `FilterMenuButton` su Tablet mostra icona + etichetta del filtro attivo; titolo TopBar mostra `"Nessuna foto per il filtro"` su filtro vuoto; spinner centrale mostra `"Decodifica…"` / `"Scansione…"` / `"Elaborazione…"`.
   - `IrisFilmstrip` e `IrisGridView`: `ContentScale.Fit` (zero ritaglio in culling), bordo attivo giallo esterno che preserva il bordo verde/rosso interno, stelle centrate in Filmstrip, scroll automatico al rientro in Griglia.
   - `PhoneTopBar` & `PhoneMainScreen`: badge formato visibile anche in Quick Cull, pillola gialla `"Quick"` per uscire, e accesso al pannello EXIF garantito anche in **Phone Landscape** (pulsante `Info` in `ThumbCullingRightRail` + voce in `OverflowMenuButton`).
-  - `IrisGridView`: **menu contestuale su pressione lunga** per culling touch/stilo diretto dalla Griglia (Pick, Scarta, Rimuovi flag, Stelle 1–5, Copia/Sposta in Selezionate, Rimuovi copia da Target, Condividi RAW, Cestino), più preset dimensione miniature su Tablet `600–839 dp`.
+  - `IrisGridView`: **menu contestuale su pressione lunga** per culling touch/stilo diretto dalla Griglia (Pick, Scarta, Rimuovi flag, Stelle 1–5, Copia/Sposta in Selezionate, Rimuovi copia da Target, Condividi RAW, Cestino), **fling debounce `80 ms`** su miss RAW con hit immediati RAM/Disco, più preset dimensione miniature su Tablet `600–839 dp`.
+  - `FilterAndBatchMenus` (`OverflowMenuButton`): aggiunta voce **"Pulisci cache"** (su Tablet e Phone) con indicatore dimensione `iris_thumbs/` su disco, reset cache RAM/Disco/indici + rigenerazione viewport e `Snackbar`.
   - `IrisMainScreen` & `KeyboardShortcutHandler` & `MainActivity`: focus automatico tastiera su root, blocco scorciatoie con dialoghi di aggiornamento aperti, supporto `?` layout-indipendente, e **Drag & Drop** file/cartelle su tablet/DeX.
   - `UpdateDialog`, `GuideDialog`, `ShortcutsDialog`: note rilascio selezionabili, testo progresso download live, documentazione offline aggiornata.
 

@@ -3,9 +3,6 @@ package io.github.newtonh725.irismobile.ui.canvas
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
@@ -23,8 +20,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.PickFlag
@@ -49,6 +44,8 @@ fun IrisPhotoPager(
     getCachedFullPhoto: (Long) -> DecodedPhoto?,
     loadPagePhoto: suspend (PhotoAsset) -> DecodedPhoto?,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
+    loadDiskCachedThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
+    cacheGeneration: Long,
     onPageChanged: (Int) -> Unit,
     onPageSettled: (Int) -> Unit,
     onSingleTapInFit: () -> Unit,
@@ -168,12 +165,14 @@ fun IrisPhotoPager(
             canvasController.forAsset(asset.id)
         }
 
-        var asyncDecoded by remember(asset.id) { mutableStateOf<DecodedPhoto?>(null) }
-        val directOrCached = currentPhoto?.takeIf { it.assetId == asset.id && !it.bitmap.isRecycled }
+        var asyncDecoded by remember(asset.id, cacheGeneration) { mutableStateOf<DecodedPhoto?>(null) }
+        val directOrCached = currentPhoto?.takeIf {
+            it.assetId == asset.id && !it.isProgressivePlaceholder && !it.bitmap.isRecycled
+        }
             ?: asyncDecoded?.takeIf { !it.bitmap.isRecycled }
             ?: getCachedFullPhoto(asset.id)
 
-        LaunchedEffect(asset.id, directOrCached == null) {
+        LaunchedEffect(asset.id, directOrCached == null, cacheGeneration) {
             if (directOrCached == null) {
                 val loaded = loadPagePhoto(asset)
                 if (loaded != null && !loaded.bitmap.isRecycled) {
@@ -197,26 +196,37 @@ fun IrisPhotoPager(
                     onSingleTapInFit = onSingleTapInFit,
                     isPagerScrolling = { pagerState.isScrollInProgress },
                     onUserInteraction = onUserInteraction,
+                    isProgressivePlaceholder = false,
                 )
             } else {
-                // Instant thumbnail placeholder while full-res preview decodes on rapid swipes
-                val thumb = remember(asset.id) {
-                    getCachedThumbnail(asset.id, AndroidImageDecoder.SHARED_THUMB_DECODE_EDGE)
+                // Stage 1 progressive placeholder: instant RAM or DiskThumbnailCache on IrisCanvas
+                val currentPlaceholder = currentPhoto?.takeIf {
+                    it.assetId == asset.id && it.isProgressivePlaceholder && !it.bitmap.isRecycled
+                }?.bitmap
+                var diskPlaceholder by remember(asset.id, cacheGeneration) {
+                    mutableStateOf(
+                        currentPlaceholder
+                            ?: getCachedThumbnail(asset.id, AndroidImageDecoder.SHARED_THUMB_DECODE_EDGE),
+                    )
                 }
+                LaunchedEffect(asset.id, cacheGeneration) {
+                    if (diskPlaceholder == null) {
+                        diskPlaceholder = loadDiskCachedThumbnail(
+                            asset,
+                            AndroidImageDecoder.SHARED_THUMB_DECODE_EDGE,
+                        )
+                    }
+                }
+                val thumb = currentPlaceholder ?: diskPlaceholder
                 if (thumb != null && !thumb.isRecycled && thumb.width > 0 && thumb.height > 0) {
-                    val thumbImg = remember(thumb) { thumb.asImageBitmap() }
-                    val tapSource = remember { MutableInteractionSource() }
-                    Image(
-                        bitmap = thumbImg,
-                        contentDescription = asset.stem,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable(
-                                interactionSource = tapSource,
-                                indication = null,
-                                onClick = onSingleTapInFit,
-                            ),
+                    IrisCanvas(
+                        assetId = asset.id,
+                        bitmap = thumb,
+                        controller = pageController,
+                        onSingleTapInFit = onSingleTapInFit,
+                        isPagerScrolling = { pagerState.isScrollInProgress },
+                        onUserInteraction = onUserInteraction,
+                        isProgressivePlaceholder = true,
                     )
                 }
             }

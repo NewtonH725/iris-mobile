@@ -12,6 +12,7 @@ import io.github.newtonh725.irismobile.core.culling.TargetBackupMatcher
 import io.github.newtonh725.irismobile.core.culling.TargetSyncState
 import io.github.newtonh725.irismobile.core.culling.UndoAction
 import io.github.newtonh725.irismobile.core.culling.UndoManager
+import io.github.newtonh725.irismobile.core.exif.ExifSanitizer
 import io.github.newtonh725.irismobile.core.io.FileRef
 import io.github.newtonh725.irismobile.core.model.CullingMetadata
 import io.github.newtonh725.irismobile.core.model.FilterMode
@@ -20,6 +21,7 @@ import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.core.model.SortOrder
 import io.github.newtonh725.irismobile.core.scanner.FolderScanner
 import io.github.newtonh725.irismobile.decoder.AndroidImageDecoder
+import io.github.newtonh725.irismobile.decoder.DiskThumbnailCache
 import io.github.newtonh725.irismobile.decoder.ImageCacheManager
 import io.github.newtonh725.irismobile.storage.AndroidCullingExecutor
 import io.github.newtonh725.irismobile.storage.AndroidPhotoStorage
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -52,7 +55,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private val cullingExecutor = AndroidCullingExecutor(application, storage)
     private val ioQueue = TargetSyncQueue(cullingExecutor)
     private val decoder = AndroidImageDecoder(application, storage)
-    private val cacheManager = ImageCacheManager(decoder)
+    private val diskCache = DiskThumbnailCache(application)
+    private val cacheManager = ImageCacheManager(
+        decoder = decoder,
+        diskCache = diskCache,
+        onDiskCacheUpdated = { scheduleDiskCacheSizeRefresh() },
+    )
     private val undoManager = UndoManager(maxSize = 30)
     private val removedAssetsCache = HashMap<Long, PhotoAsset>()
     private val userModifiedAssetIds = HashSet<Long>()
@@ -64,6 +72,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private var snackbarDismissJob: Job? = null
     private var targetScanJob: Job? = null
     private var xmpHydrationJob: Job? = null
+    private var diskCacheSizeJob: Job? = null
     private var pendingDirectCopyAssetId: Long? = null
     private var pendingDirectCopyShouldAutoAdvance: Boolean = false
     private var startupUpdateCheckDone = false
@@ -82,6 +91,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         GitHubUpdater.cleanupResidualUpdates(application.cacheDir)
+        refreshDiskCacheSize()
 
         viewModelScope.launch {
             cacheManager.currentPhoto.collect { photo ->
@@ -349,33 +359,39 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun hydrateXmpInBackground(initialAssets: List<PhotoAsset>) {
         xmpHydrationJob?.cancel()
+        val withXmp = initialAssets.filter { it.xmpRef != null }
+        if (withXmp.isEmpty()) return
+
         xmpHydrationJob = viewModelScope.launch {
-            val loadedMap = storage.readXmpBatch(initialAssets)
-            if (loadedMap.isEmpty()) return@launch
-            _uiState.update { state ->
-                val updatedAll = state.allAssets.map { asset ->
-                    if (asset.id in userModifiedAssetIds) {
-                        asset
-                    } else {
-                        val meta = loadedMap[asset.id]
-                        if (meta != null && meta != asset.culling) asset.copy(culling = meta) else asset
+            for (batch in withXmp.chunked(XMP_HYDRATION_BATCH_SIZE)) {
+                if (!isActive) break
+                val loadedMap = storage.readXmpBatch(batch)
+                if (!isActive || loadedMap.isEmpty()) continue
+                _uiState.update { state ->
+                    val updatedAll = state.allAssets.map { asset ->
+                        if (asset.id in userModifiedAssetIds) {
+                            asset
+                        } else {
+                            val meta = loadedMap[asset.id]
+                            if (meta != null && meta != asset.culling) asset.copy(culling = meta) else asset
+                        }
                     }
+                    val updatedFiltered = if (state.filterMode == FilterMode.ALL) {
+                        updatedAll
+                    } else {
+                        updatedAll.filter { it.matches(state.filterMode) }
+                    }
+                    val prevId = state.selectedAssetId
+                    val nextIdx = prevId?.let { id -> updatedFiltered.indexOfFirst { it.id == id } }
+                        ?.takeIf { it >= 0 }
+                        ?: state.currentIndex.coerceIn(0, (updatedFiltered.size - 1).coerceAtLeast(0))
+                    state.copy(
+                        allAssets = updatedAll,
+                        filteredAssets = updatedFiltered,
+                        filterCounts = FilterCounts.from(updatedAll),
+                        currentIndex = nextIdx,
+                    )
                 }
-                val updatedFiltered = if (state.filterMode == FilterMode.ALL) {
-                    updatedAll
-                } else {
-                    updatedAll.filter { it.matches(state.filterMode) }
-                }
-                val prevId = state.selectedAssetId
-                val nextIdx = prevId?.let { id -> updatedFiltered.indexOfFirst { it.id == id } }
-                    ?.takeIf { it >= 0 }
-                    ?: state.currentIndex.coerceIn(0, (updatedFiltered.size - 1).coerceAtLeast(0))
-                state.copy(
-                    allAssets = updatedAll,
-                    filteredAssets = updatedFiltered,
-                    filterCounts = FilterCounts.from(updatedAll),
-                    currentIndex = nextIdx,
-                )
             }
         }
     }
@@ -520,8 +536,53 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun getCachedThumbnail(assetId: Long, maxEdge: Int): Bitmap? =
         cacheManager.getCachedThumbnail(assetId, maxEdge)
 
+    suspend fun getDiskCachedThumbnail(asset: PhotoAsset, maxEdge: Int): Bitmap? =
+        cacheManager.getDiskCachedThumbnail(asset, maxEdge)
+
     suspend fun getOrDecodeThumbnail(asset: PhotoAsset, maxEdge: Int): Bitmap? =
         cacheManager.getOrDecodeThumbnail(asset, maxEdge)
+
+    fun refreshDiskCacheSize() {
+        diskCacheSizeJob?.cancel()
+        diskCacheSizeJob = viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { diskCache.totalSizeBytes() }
+            _uiState.update { it.copy(diskCacheSizeBytes = bytes) }
+        }
+    }
+
+    private fun scheduleDiskCacheSizeRefresh() {
+        diskCacheSizeJob?.cancel()
+        diskCacheSizeJob = viewModelScope.launch {
+            delay(500L)
+            val bytes = withContext(Dispatchers.IO) { diskCache.totalSizeBytes() }
+            _uiState.update { it.copy(diskCacheSizeBytes = bytes) }
+        }
+    }
+
+    fun clearCache() {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                cacheManager.clear()
+                diskCache.clearAll()
+            }
+            _uiState.update {
+                it.copy(
+                    diskCacheSizeBytes = 0L,
+                    cacheGeneration = it.cacheGeneration + 1L,
+                )
+            }
+            val state = _uiState.value
+            if (!state.isEmpty && state.viewMode == ViewMode.SINGLE && state.filteredAssets.isNotEmpty()) {
+                cacheManager.selectPhoto(state.filteredAssets, state.currentIndex)
+            }
+            if (result.freedBytes > 0L) {
+                val formatted = ExifSanitizer.formatFileSize(result.freedBytes)
+                showSnackbar("Cache svuotata ($formatted liberati)")
+            } else {
+                showSnackbar("Cache già vuota")
+            }
+        }
+    }
 
     // --- Toggles & Preferences ---
 
@@ -1552,6 +1613,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         snackbarDismissJob?.cancel()
         targetScanJob?.cancel()
         xmpHydrationJob?.cancel()
+        diskCacheSizeJob?.cancel()
         ioQueue.dispose()
         cacheManager.dispose()
     }
@@ -1560,5 +1622,6 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         private const val FULLSCREEN_OVERLAY_HIDE_MS = 2_000L
         private const val FULLSCREEN_TOPBAR_HIDE_MS = 5_000L
         private const val SNACKBAR_DURATION_MS = 5_000L
+        private const val XMP_HYDRATION_BATCH_SIZE = 50
     }
 }

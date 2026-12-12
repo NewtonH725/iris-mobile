@@ -99,6 +99,7 @@ fun BoxScope.PhoneMainScreen(
                 loadThumbnail = callbacks.loadThumbnail,
                 onSelectIndex = callbacks.onSelectIndex,
                 compact = true,
+                cacheGeneration = state.cacheGeneration,
             )
 
             AnimatedVisibility(
@@ -241,6 +242,7 @@ fun BoxScope.PhoneMainScreen(
                     loadThumbnail = callbacks.loadThumbnail,
                     onSelectIndex = callbacks.onSelectIndex,
                     compact = true,
+                    cacheGeneration = state.cacheGeneration,
                 )
             }
 
@@ -308,7 +310,9 @@ private fun BoxScope.PhoneWorkspaceContent(
                 thumbSizeDp = state.gridThumbSizeDp,
                 contentTopPaddingDp = gridTopPaddingDp,
                 getCachedThumbnail = callbacks.getCachedThumbnail,
+                loadDiskCachedThumbnail = callbacks.loadDiskCachedThumbnail,
                 loadThumbnail = callbacks.loadThumbnail,
+                cacheGeneration = state.cacheGeneration,
                 onSelectIndex = callbacks.onSelectIndex,
                 onOpenSingle = callbacks.onOpenSingleFromGrid,
                 onRequestRemoveFromTarget = callbacks.onRequestRemoveTargetCopy,
@@ -347,6 +351,8 @@ private fun BoxScope.PhoneWorkspaceContent(
                     getCachedFullPhoto = callbacks.getCachedFullPhoto,
                     loadPagePhoto = callbacks.loadPagePhoto,
                     getCachedThumbnail = callbacks.getCachedThumbnail,
+                    loadDiskCachedThumbnail = callbacks.loadDiskCachedThumbnail,
+                    cacheGeneration = state.cacheGeneration,
                     onPageChanged = callbacks.onPagerPageChanged,
                     onPageSettled = callbacks.onPagerPageSettled,
                     onSingleTapInFit = callbacks.onSingleCanvasTapInFit,
