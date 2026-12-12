@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
@@ -346,7 +346,6 @@ fun OverflowMenuButton(
     showThumbCullingRail: Boolean,
     quickCullMode: Boolean,
     checkUpdatesOnStartup: Boolean,
-    onOpenFolder: () -> Unit,
     onOpenSinglePhoto: () -> Unit,
     onSelectTargetFolder: () -> Unit,
     onShareRaw: () -> Unit,
@@ -539,18 +538,10 @@ fun OverflowMenuButton(
                 HorizontalDivider(color = IrisColors.BorderSubtle)
             }
 
-            // Section 1: Folders, Share, Trash
+            // Section 1: File, Target, Share, Trash
             DropdownMenuItem(
-                text = { Text("Apri cartella…", color = IrisColors.TextPrimary) },
-                leadingIcon = { Icon(Icons.Rounded.FolderOpen, null, tint = IrisColors.TextSecondary) },
-                onClick = {
-                    expanded = false
-                    onOpenFolder()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Apri foto…", color = IrisColors.TextPrimary) },
-                leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, null, tint = IrisColors.TextSecondary) },
+                text = { Text("Ispeziona singolo file…", color = IrisColors.TextPrimary) },
+                leadingIcon = { Icon(Icons.Outlined.ImageSearch, null, tint = IrisColors.TextSecondary) },
                 onClick = {
                     expanded = false
                     onOpenSinglePhoto()

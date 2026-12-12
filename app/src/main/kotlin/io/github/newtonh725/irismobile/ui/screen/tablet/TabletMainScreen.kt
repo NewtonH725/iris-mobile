@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -514,19 +515,28 @@ private fun TabletTopAppBarOverlay(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(IrisColors.PillBg)
                     .border(1.dp, IrisColors.BorderSubtle, CircleShape)
                     .clickable(onClick = callbacks.onOpenFolder)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                Icon(
+                    imageVector = Icons.Outlined.FolderOpen,
+                    contentDescription = "Apri cartella",
+                    tint = IrisColors.TextPrimary,
+                    modifier = Modifier.size(16.dp),
+                )
                 Text(
-                    text = "Apri",
+                    text = "Apri cartella",
                     color = IrisColors.TextPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
                 )
             }
 
@@ -761,7 +771,6 @@ private fun TabletTopAppBarOverlay(
                 showThumbCullingRail = state.showThumbCullingRail,
                 quickCullMode = state.quickCullMode,
                 checkUpdatesOnStartup = state.checkUpdatesOnStartup,
-                onOpenFolder = callbacks.onOpenFolder,
                 onOpenSinglePhoto = callbacks.onOpenSinglePhoto,
                 onSelectTargetFolder = callbacks.onSelectTargetFolder,
                 onShareRaw = callbacks.onShareRaw,

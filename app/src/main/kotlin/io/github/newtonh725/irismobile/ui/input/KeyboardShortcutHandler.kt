@@ -70,11 +70,11 @@ fun handleIrisKeyEvent(
     // Global open/help shortcuts work even in empty state
     when {
         ctrl && shift && event.key == Key.O -> {
-            actions.openFolder()
+            actions.openSinglePhoto()
             return true
         }
         ctrl && event.key == Key.O -> {
-            actions.openSinglePhoto()
+            actions.openFolder()
             return true
         }
         event.key == Key.F1 -> {

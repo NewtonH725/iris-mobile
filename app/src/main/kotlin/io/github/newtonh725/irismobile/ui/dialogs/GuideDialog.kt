@@ -113,10 +113,10 @@ private val GUIDE_SECTIONS = listOf(
     ),
     GuideSection(
         title = "Cartella, USB-C & Schermo Intero",
-        summary = "Storage ibrido ad alte prestazioni per memoria interna ad accesso POSIX diretto, lettori SD/SSD USB-C tramite SAF e Drag & Drop su tablet.",
-        badges = listOf("POSIX Diretto", "SAF USB-C", "F11 Fullscreen", "Auto-Hide 5s", "Condividi RAW"),
+        summary = "Gerarchia ibrida: Apri cartella (Ctrl+O) come azione primaria per il culling e Ispeziona singolo file (Ctrl+Shift+O) per controllo rapido. Storage ad alte prestazioni POSIX, SAF USB-C/SD e Drag & Drop su tablet.",
+        badges = listOf("Apri Cartella", "Singolo File", "POSIX / SAF USB-C", "F11 Fullscreen", "Condividi RAW"),
         callouts = listOf(
-            GuideCallout(1, "Storage Ibrido POSIX + SAF", "Con Accesso a tutti i file legge centinaia di RAW da 100 MB in < 50 ms via POSIX; su USB-C/SD usa SAF FileChannel. Su tablet supporta anche Drag & Drop."),
+            GuideCallout(1, "Apri Cartella vs Ispeziona Singolo File", "Usa Apri cartella (Ctrl+O) per il culling completo su memoria interna POSIX o lettori USB-C/SD SAF; usa Ispeziona singolo file (Ctrl+Shift+O o voce nel menu) per aprire al volo un singolo scatto."),
             GuideCallout(2, "Schermo Intero Borderless", "F11 nasconde le barre Android e dissolve i controlli flottanti dopo 2s; se attivi l'opzione nel menu, la barra superiore si nasconde dopo 5s (tap o hover in alto per richiamarla)."),
             GuideCallout(3, "Apri RAW in Editor Esterni", "Invia direttamente il file .RAF / .DNG originale a Lightroom Mobile o altri editor tramite FileProvider."),
         ),
@@ -137,7 +137,7 @@ private val GUIDE_SECTIONS = listOf(
         badges = listOf("Rail Touch", "Tastiera Fisica", "Hover Stilo + Z", "Rotella Mouse", "Tab Pillola"),
         callouts = listOf(
             GuideCallout(1, "Rail Touch Ergonomici", "Pulsanti laterali raggiungibili col pollice per Pick, Scarta, Cestino, Copia in Selezionate e Condividi RAW (disattivabili dal menu)."),
-            GuideCallout(2, "Tastiera Fisica Desktop-Grade", "Tutte le scorciatoie di Iris Desktop: Frecce, P/X/U, 1..5, G, B, Z, I, F11, Canc, Shift+C/M, Ctrl+Z."),
+            GuideCallout(2, "Tastiera Fisica Desktop-Grade", "Tutte le scorciatoie di Iris Desktop: Ctrl+O / Ctrl+Shift+O, Frecce, P/X/U, 1..5, G, B, Z, I, F11, Canc, Shift+C/M, Ctrl+Z."),
             GuideCallout(3, "Stilo & Mouse", "Hover con stilo/trackpad per ancorare lo zoom Z al puntatore e rotella per zoom fluido 1.15x."),
         ),
     ),

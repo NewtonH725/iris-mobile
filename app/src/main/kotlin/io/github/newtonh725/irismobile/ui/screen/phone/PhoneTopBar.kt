@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material3.CircularProgressIndicator
@@ -76,7 +76,7 @@ internal fun PhoneTopBar(
     ) {
         IconButton(onClick = callbacks.onOpenFolder) {
             Icon(
-                imageVector = Icons.Rounded.FolderOpen,
+                imageVector = Icons.Outlined.FolderOpen,
                 contentDescription = "Apri cartella",
                 tint = IrisColors.TextPrimary,
             )
@@ -252,7 +252,6 @@ internal fun PhoneTopBar(
                 showThumbCullingRail = state.showThumbCullingRail,
                 quickCullMode = state.quickCullMode,
                 checkUpdatesOnStartup = state.checkUpdatesOnStartup,
-                onOpenFolder = callbacks.onOpenFolder,
                 onOpenSinglePhoto = callbacks.onOpenSinglePhoto,
                 onSelectTargetFolder = callbacks.onSelectTargetFolder,
                 onShareRaw = callbacks.onShareRaw,

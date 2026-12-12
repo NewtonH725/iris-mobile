@@ -46,7 +46,7 @@ private val SHORTCUT_GROUPS = listOf(
             ShortcutEntry("→ / PagGiù / Spazio", "Foto successiva"),
             ShortcutEntry("← / PagSu", "Foto precedente"),
             ShortcutEntry("Home / Fine", "Prima / Ultima foto"),
-            ShortcutEntry("Ctrl+O / Ctrl+Shift+O", "Apri foto / Apri cartella"),
+            ShortcutEntry("Ctrl+O / Ctrl+Shift+O", "Apri cartella / Ispeziona singolo file"),
         ),
     ),
     ShortcutGroup(
