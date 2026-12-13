@@ -11,21 +11,27 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -35,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +49,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,66 +71,208 @@ import io.github.newtonh725.irismobile.ui.theme.badgeLabel
 
 private const val FILMSTRIP_THUMB_EDGE = AndroidImageDecoder.SHARED_THUMB_DECODE_EDGE
 
+object IrisFilmstripMetrics {
+    val HANDLE_OPEN_HEIGHT = 20.dp
+    val HANDLE_CLOSED_HEIGHT = 22.dp
+    val STRIP_PHONE_HEIGHT = 72.dp
+    val STRIP_TABLET_HEIGHT = 104.dp
+}
+
+/**
+ * Collapsible Filmstrip with integrated top drag/tap handle when open, and a discrete
+ * bottom tab handle when closed. Open by default and persistent via ConfigRepository.
+ */
 @Composable
 fun IrisFilmstrip(
-    visible: Boolean,
+    showContainer: Boolean,
+    expanded: Boolean,
     assets: List<PhotoAsset>,
     targetSyncByAssetId: Map<Long, TargetAssetStatus>,
     currentIndex: Int,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     onSelectIndex: (Int) -> Unit,
+    onSetExpanded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     cacheGeneration: Long = 0L,
 ) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInVertically(animationSpec = tween(180)) { it } + fadeIn(tween(180)),
-        exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(tween(180)),
-        modifier = modifier,
-    ) {
-        val listState = rememberLazyListState()
+    if (!showContainer) return
 
-        LaunchedEffect(currentIndex, assets.size) {
-            if (currentIndex in assets.indices) {
-                runCatching { listState.animateScrollToItem(currentIndex) }
+    val dragThresholdPx = with(LocalDensity.current) { 18.dp.toPx() }
+    val latestOnSetExpanded by rememberUpdatedState(onSetExpanded)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = slideInVertically(animationSpec = tween(180)) { it } + fadeIn(tween(180)),
+            exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(tween(180)),
+        ) {
+            val listState = rememberLazyListState()
+
+            LaunchedEffect(currentIndex, assets.size) {
+                if (currentIndex in assets.indices) {
+                    runCatching { listState.animateScrollToItem(currentIndex) }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(IrisColors.CanvasBg.copy(alpha = 0.88f))
+                    .border(1.dp, IrisColors.BorderSubtle),
+            ) {
+                // Integrated 20.dp handle bar: tap or swipe down to collapse
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IrisFilmstripMetrics.HANDLE_OPEN_HEIGHT)
+                        .filmstripHandleGestures(
+                            dragDirectionSign = 1f,
+                            dragThresholdPx = dragThresholdPx,
+                            actionLabel = "Nascondi Filmstrip (B)",
+                            onTrigger = { latestOnSetExpanded(false) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.35f)),
+                    )
+                }
+
+                LazyRow(
+                    state = listState,
+                    contentPadding = PaddingValues(
+                        horizontal = if (compact) 8.dp else 12.dp,
+                        vertical = if (compact) 6.dp else 8.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(
+                            if (compact) IrisFilmstripMetrics.STRIP_PHONE_HEIGHT
+                            else IrisFilmstripMetrics.STRIP_TABLET_HEIGHT,
+                        ),
+                ) {
+                    itemsIndexed(
+                        items = assets,
+                        key = { _, item -> item.id },
+                    ) { index, asset ->
+                        val targetStatus = targetSyncByAssetId[asset.id] ?: TargetAssetStatus()
+                        FilmstripCard(
+                            asset = asset,
+                            targetStatus = targetStatus,
+                            active = (index == currentIndex),
+                            compact = compact,
+                            getCachedThumbnail = getCachedThumbnail,
+                            loadThumbnail = loadThumbnail,
+                            cacheGeneration = cacheGeneration,
+                            onClick = { onSelectIndex(index) },
+                        )
+                    }
+                }
             }
         }
 
-        LazyRow(
-            state = listState,
-            contentPadding = PaddingValues(
-                horizontal = if (compact) 8.dp else 12.dp,
-                vertical = if (compact) 6.dp else 9.dp,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (compact) 72.dp else 104.dp)
-                .background(IrisColors.CanvasBg.copy(alpha = 0.86f))
-                .border(1.dp, IrisColors.BorderSubtle),
+        // Discrete bottom tab handle when closed: tap or swipe up to reopen
+        AnimatedVisibility(
+            visible = !expanded,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(120)),
         ) {
-            itemsIndexed(
-                items = assets,
-                key = { _, item -> item.id },
-            ) { index, asset ->
-                val targetStatus = targetSyncByAssetId[asset.id] ?: TargetAssetStatus()
-                FilmstripCard(
-                    asset = asset,
-                    targetStatus = targetStatus,
-                    active = (index == currentIndex),
-                    compact = compact,
-                    getCachedThumbnail = getCachedThumbnail,
-                    loadThumbnail = loadThumbnail,
-                    cacheGeneration = cacheGeneration,
-                    onClick = { onSelectIndex(index) },
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IrisFilmstripMetrics.HANDLE_CLOSED_HEIGHT)
+                    .filmstripHandleGestures(
+                        dragDirectionSign = -1f,
+                        dragThresholdPx = dragThresholdPx,
+                        actionLabel = "Mostra Filmstrip (B)",
+                        onTrigger = { latestOnSetExpanded(true) },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .height(IrisFilmstripMetrics.HANDLE_CLOSED_HEIGHT)
+                        .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                        .background(Color(0xB81C1C1E))
+                        .border(
+                            1.dp,
+                            IrisColors.BorderSubtle,
+                            RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+                        )
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
     }
 }
+
+private fun Modifier.filmstripHandleGestures(
+    dragDirectionSign: Float,
+    dragThresholdPx: Float,
+    actionLabel: String,
+    onTrigger: () -> Unit,
+): Modifier = this
+    .semantics(mergeDescendants = true) {
+        role = Role.Button
+        contentDescription = actionLabel
+        onClick(label = actionLabel) {
+            onTrigger()
+            true
+        }
+    }
+    .pointerInput(dragDirectionSign, dragThresholdPx) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var triggered = false
+            var cumulativeY = 0f
+            var movedBeyondSlop = false
+            val touchSlop = viewConfiguration.touchSlop
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                    if (!triggered && !movedBeyondSlop) {
+                        change.consume()
+                        onTrigger()
+                    }
+                    break
+                }
+                cumulativeY += (change.position.y - change.previousPosition.y)
+                if ((change.position - down.position).getDistance() > touchSlop) {
+                    movedBeyondSlop = true
+                }
+                if (!triggered && cumulativeY * dragDirectionSign >= dragThresholdPx) {
+                    triggered = true
+                    change.consume()
+                    onTrigger()
+                } else if (movedBeyondSlop) {
+                    change.consume()
+                }
+            }
+        }
+    }
 
 @Composable
 private fun FilmstripCard(

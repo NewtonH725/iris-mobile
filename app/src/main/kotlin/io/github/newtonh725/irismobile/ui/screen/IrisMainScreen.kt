@@ -232,15 +232,11 @@ fun IrisMainScreen(
                 }
 
                 state.snackbarNotice?.let { notice ->
-                    val snackbarBottom = if (profile.isPhone) {
-                        PhoneLayoutMetrics.snackbarBottomPadding(state, profile)
-                    } else {
-                        if (!state.quickCullMode && state.filmstripOpen && state.viewMode == ViewMode.SINGLE) 114.dp else 20.dp
-                    }
+                    val snackbarBottom = PhoneLayoutMetrics.snackbarBottomPadding(state, profile)
                     Snackbar(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .then(if (profile.isPhone) Modifier.navigationBarsPadding() else Modifier)
+                            .navigationBarsPadding()
                             .padding(horizontal = 16.dp, vertical = snackbarBottom),
                         containerColor = IrisColors.SurfaceCard,
                         contentColor = IrisColors.TextPrimary,

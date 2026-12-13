@@ -3,6 +3,7 @@ package io.github.newtonh725.irismobile.ui.screen.phone
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.newtonh725.irismobile.ui.adaptive.IrisLayoutProfile
+import io.github.newtonh725.irismobile.ui.components.IrisFilmstripMetrics
 import io.github.newtonh725.irismobile.ui.state.IrisUiState
 import io.github.newtonh725.irismobile.ui.state.ViewMode
 
@@ -11,18 +12,20 @@ internal object PhoneLayoutMetrics {
         if (state.isEmpty) return 20.dp
         val showBottomOverlays = !state.isFullscreen || state.overlaysVisible
         if (!showBottomOverlays) return 20.dp
+        if (state.viewMode != ViewMode.SINGLE) return 20.dp
 
-        var offset = 16.dp
-        if (state.viewMode == ViewMode.SINGLE) {
-            if (!state.quickCullMode && state.filmstripOpen) {
-                offset += 78.dp
+        val dockBase = when {
+            state.quickCullMode -> 14.dp
+            state.filmstripOpen -> {
+                val stripH = if (profile.isPhone) {
+                    IrisFilmstripMetrics.STRIP_PHONE_HEIGHT
+                } else {
+                    IrisFilmstripMetrics.STRIP_TABLET_HEIGHT
+                }
+                stripH + IrisFilmstripMetrics.HANDLE_OPEN_HEIGHT + 10.dp
             }
-            if (!profile.isLandscape && state.showThumbCullingRail && state.currentAsset != null) {
-                offset += if (!state.quickCullMode && state.showCullingPill) 104.dp else 64.dp
-            } else if (profile.isLandscape && !state.quickCullMode && state.showCullingPill && state.currentAsset != null) {
-                offset += 52.dp
-            }
+            else -> IrisFilmstripMetrics.HANDLE_CLOSED_HEIGHT + 10.dp
         }
-        return offset
+        return dockBase + 60.dp
     }
 }

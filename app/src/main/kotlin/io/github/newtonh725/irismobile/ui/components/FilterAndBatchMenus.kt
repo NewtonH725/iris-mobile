@@ -17,8 +17,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.ImageSearch
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
@@ -169,171 +171,9 @@ fun FilterMenuButton(
     }
 }
 
-@Composable
-fun SelectedActionsMenuButton(
-    selectedTargetDisplay: String,
-    hasCustomTarget: Boolean,
-    hasCurrentAsset: Boolean,
-    isCurrentBackedUp: Boolean,
-    copyIncludeJpg: Boolean,
-    autoAdvanceOnPick: Boolean,
-    failedTargetCount: Int,
-    onCopyCurrent: () -> Unit,
-    onMoveCurrent: () -> Unit,
-    onRequestRemoveCurrentFromTarget: () -> Unit,
-    onRetryFailedTargetCopies: () -> Unit,
-    onToggleCopyIncludeJpg: () -> Unit,
-    onToggleAutoAdvance: () -> Unit,
-    onBatchCopyPicked: () -> Unit,
-    onBatchMovePicked: () -> Unit,
-    onBatchCopyRating3Plus: () -> Unit,
-    onPickSelectedFolder: () -> Unit,
-    onUseLocalSelectedFolder: () -> Unit,
-    onResetSelectedFolder: () -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-
-    Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
-                contentDescription = "Azioni Target / Selezionate",
-                tint = IrisColors.AccentYellow,
-            )
-        }
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = IrisColors.SurfaceCard,
-        ) {
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text("Cartella Target:", color = IrisColors.TextSecondary, fontSize = 11.sp)
-                        Text(
-                            text = selectedTargetDisplay,
-                            color = IrisColors.AccentYellow,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-                onClick = {
-                    expanded = false
-                    onPickSelectedFolder()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Usa Selezionate/ in cartella corrente", color = IrisColors.TextPrimary) },
-                leadingIcon = {
-                    Icon(Icons.Rounded.FolderOpen, null, tint = IrisColors.TextSecondary)
-                },
-                onClick = {
-                    expanded = false
-                    onUseLocalSelectedFolder()
-                },
-            )
-            if (hasCustomTarget) {
-                DropdownMenuItem(
-                    text = { Text("Chiedi Target alla prossima selezione", color = IrisColors.TextPrimary) },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.Restore, null, tint = IrisColors.TextSecondary)
-                    },
-                    onClick = {
-                        expanded = false
-                        onResetSelectedFolder()
-                    },
-                )
-            }
-            HorizontalDivider(color = IrisColors.BorderSubtle)
-            DropdownMenuItem(
-                text = { Text("Copia anche JPG abbinato", color = IrisColors.TextPrimary) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (copyIncludeJpg) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = null,
-                        tint = if (copyIncludeJpg) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                    )
-                },
-                onClick = onToggleCopyIncludeJpg,
-            )
-            DropdownMenuItem(
-                text = { Text("Auto-Advance dopo Pick (Shift+A)", color = IrisColors.TextPrimary) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (autoAdvanceOnPick) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = null,
-                        tint = if (autoAdvanceOnPick) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                    )
-                },
-                onClick = onToggleAutoAdvance,
-            )
-            HorizontalDivider(color = IrisColors.BorderSubtle)
-            if (isCurrentBackedUp) {
-                DropdownMenuItem(
-                    text = { Text("Rimuovi copia da Target (Shift+Canc)", color = IrisColors.RejectedRed) },
-                    leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null, tint = IrisColors.RejectedRed) },
-                    onClick = {
-                        expanded = false
-                        onRequestRemoveCurrentFromTarget()
-                    },
-                )
-            }
-            if (failedTargetCount > 0) {
-                DropdownMenuItem(
-                    text = { Text("Riprova copie fallite ($failedTargetCount)", color = IrisColors.AccentYellow) },
-                    leadingIcon = { Icon(Icons.Rounded.Refresh, null, tint = IrisColors.AccentYellow) },
-                    onClick = {
-                        expanded = false
-                        onRetryFailedTargetCopies()
-                    },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text("Copia corrente (Shift+C)", color = IrisColors.TextPrimary) },
-                leadingIcon = { Icon(Icons.Rounded.FileCopy, null, tint = IrisColors.TextSecondary) },
-                enabled = hasCurrentAsset,
-                onClick = {
-                    expanded = false
-                    onCopyCurrent()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Sposta corrente (Shift+M)", color = IrisColors.TextPrimary) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, tint = IrisColors.TextSecondary) },
-                enabled = hasCurrentAsset,
-                onClick = {
-                    expanded = false
-                    onMoveCurrent()
-                },
-            )
-            HorizontalDivider(color = IrisColors.BorderSubtle)
-            DropdownMenuItem(
-                text = { Text("Copia tutte le Picked", color = IrisColors.PickedGreen) },
-                onClick = {
-                    expanded = false
-                    onBatchCopyPicked()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Sposta tutte le Picked", color = IrisColors.PickedGreen) },
-                onClick = {
-                    expanded = false
-                    onBatchMovePicked()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Copia foto con ★ ≥ 3", color = IrisColors.AccentYellow) },
-                onClick = {
-                    expanded = false
-                    onBatchCopyRating3Plus()
-                },
-            )
-        }
-    }
+private enum class OverflowMenuPage {
+    MAIN,
+    TARGET_ACTIONS,
 }
 
 @Composable
@@ -343,17 +183,30 @@ fun OverflowMenuButton(
     hasCurrentAsset: Boolean,
     sortOrder: SortOrder,
     autoHideTopBarFullscreen: Boolean,
-    showThumbCullingRail: Boolean,
     quickCullMode: Boolean,
     checkUpdatesOnStartup: Boolean,
+    selectedTargetDisplay: String,
+    hasCustomTarget: Boolean,
+    isCurrentBackedUp: Boolean,
+    copyIncludeJpg: Boolean,
+    failedTargetCount: Int,
     onOpenSinglePhoto: () -> Unit,
     onSelectTargetFolder: () -> Unit,
+    onUseLocalSelectedFolder: () -> Unit,
+    onResetSelectedFolder: () -> Unit,
+    onToggleCopyIncludeJpg: () -> Unit,
+    onCopyCurrent: () -> Unit,
+    onMoveCurrent: () -> Unit,
+    onRequestRemoveCurrentFromTarget: () -> Unit,
+    onRetryFailedTargetCopies: () -> Unit,
+    onBatchCopyPicked: () -> Unit,
+    onBatchMovePicked: () -> Unit,
+    onBatchCopyRating3Plus: () -> Unit,
     onShareRaw: () -> Unit,
     onEmptyTrash: () -> Unit,
     onUndo: () -> Unit,
     onSortOrderChange: (SortOrder) -> Unit,
     onSetAutoHideTopBarFullscreen: (Boolean) -> Unit,
-    onSetShowThumbCullingRail: (Boolean) -> Unit,
     onToggleQuickCullMode: () -> Unit,
     onSetCheckUpdatesOnStartup: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -361,12 +214,11 @@ fun OverflowMenuButton(
     isPhone: Boolean = false,
     autoAdvanceOnPick: Boolean = false,
     isFullscreen: Boolean = false,
-    filmstripOpen: Boolean = false,
+    filmstripOpen: Boolean = true,
     viewMode: ViewMode = ViewMode.SINGLE,
     phoneGridColumns: Int = 3,
-    showExifOption: Boolean = false,
     showExifPanel: Boolean = false,
-    showTabletGridSizeOption: Boolean = false,
+    showGridSizeSlider: Boolean = false,
     gridThumbSizeDp: Int = 210,
     onToggleAutoAdvance: () -> Unit = {},
     onToggleFullscreen: () -> Unit = {},
@@ -379,10 +231,12 @@ fun OverflowMenuButton(
     onRefreshDiskCacheSize: () -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var menuPage by remember { mutableStateOf(OverflowMenuPage.MAIN) }
 
     Box {
         IconButton(onClick = {
             onRefreshDiskCacheSize()
+            menuPage = OverflowMenuPage.MAIN
             expanded = true
         }) {
             Icon(
@@ -394,9 +248,131 @@ fun OverflowMenuButton(
 
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = {
+                expanded = false
+                menuPage = OverflowMenuPage.MAIN
+            },
             containerColor = IrisColors.SurfaceCard,
         ) {
+            if (menuPage == OverflowMenuPage.TARGET_ACTIONS) {
+                DropdownMenuItem(
+                    text = { Text("Torna al menu", color = IrisColors.AccentYellow, fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = IrisColors.AccentYellow) },
+                    onClick = { menuPage = OverflowMenuPage.MAIN },
+                )
+                HorizontalDivider(color = IrisColors.BorderSubtle)
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text("Cartella Target:", color = IrisColors.TextSecondary, fontSize = 11.sp)
+                            Text(
+                                text = selectedTargetDisplay,
+                                color = IrisColors.AccentYellow,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelectTargetFolder()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Usa Selezionate/ in cartella corrente", color = IrisColors.TextPrimary) },
+                    leadingIcon = { Icon(Icons.Rounded.FolderOpen, null, tint = IrisColors.TextSecondary) },
+                    onClick = {
+                        expanded = false
+                        onUseLocalSelectedFolder()
+                    },
+                )
+                if (hasCustomTarget) {
+                    DropdownMenuItem(
+                        text = { Text("Chiedi Target alla prossima selezione", color = IrisColors.TextPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.Restore, null, tint = IrisColors.TextSecondary) },
+                        onClick = {
+                            expanded = false
+                            onResetSelectedFolder()
+                        },
+                    )
+                }
+                HorizontalDivider(color = IrisColors.BorderSubtle)
+                DropdownMenuItem(
+                    text = { Text("Copia anche JPG abbinato", color = IrisColors.TextPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (copyIncludeJpg) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                            contentDescription = null,
+                            tint = if (copyIncludeJpg) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                        )
+                    },
+                    onClick = onToggleCopyIncludeJpg,
+                )
+                if (isCurrentBackedUp) {
+                    DropdownMenuItem(
+                        text = { Text("Rimuovi copia da Target (Shift+Canc)", color = IrisColors.RejectedRed) },
+                        leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null, tint = IrisColors.RejectedRed) },
+                        onClick = {
+                            expanded = false
+                            onRequestRemoveCurrentFromTarget()
+                        },
+                    )
+                }
+                if (failedTargetCount > 0) {
+                    DropdownMenuItem(
+                        text = { Text("Riprova copie fallite ($failedTargetCount)", color = IrisColors.AccentYellow) },
+                        leadingIcon = { Icon(Icons.Rounded.Refresh, null, tint = IrisColors.AccentYellow) },
+                        onClick = {
+                            expanded = false
+                            onRetryFailedTargetCopies()
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("Copia corrente (Shift+C)", color = IrisColors.TextPrimary) },
+                    leadingIcon = { Icon(Icons.Rounded.FileCopy, null, tint = IrisColors.TextSecondary) },
+                    enabled = hasCurrentAsset,
+                    onClick = {
+                        expanded = false
+                        onCopyCurrent()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Sposta corrente (Shift+M)", color = IrisColors.TextPrimary) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, tint = IrisColors.TextSecondary) },
+                    enabled = hasCurrentAsset,
+                    onClick = {
+                        expanded = false
+                        onMoveCurrent()
+                    },
+                )
+                HorizontalDivider(color = IrisColors.BorderSubtle)
+                DropdownMenuItem(
+                    text = { Text("Copia tutte le Picked", color = IrisColors.PickedGreen) },
+                    onClick = {
+                        expanded = false
+                        onBatchCopyPicked()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Sposta tutte le Picked", color = IrisColors.PickedGreen) },
+                    onClick = {
+                        expanded = false
+                        onBatchMovePicked()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Copia foto con ★ ≥ 3", color = IrisColors.AccentYellow) },
+                    onClick = {
+                        expanded = false
+                        onBatchCopyRating3Plus()
+                    },
+                )
+                return@DropdownMenu
+            }
+
             if (storageBackendLabel != null) {
                 DropdownMenuItem(
                     text = {
@@ -410,96 +386,134 @@ fun OverflowMenuButton(
                     enabled = false,
                 )
                 HorizontalDivider(color = IrisColors.BorderSubtle)
-            } else if (showTabletGridSizeOption && viewMode == ViewMode.GRID) {
-                for ((label, sizeDp) in listOf(
-                    "Griglia: Miniature piccole" to 160,
-                    "Griglia: Miniature medie" to 210,
-                    "Griglia: Miniature grandi" to 280,
-                )) {
-                    DropdownMenuItem(
-                        text = { Text(label, color = IrisColors.TextPrimary) },
-                        trailingIcon = {
-                            if (kotlin.math.abs(gridThumbSizeDp - sizeDp) <= 20) {
-                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
-                            }
-                        },
-                        onClick = {
-                            expanded = false
-                            onSetGridThumbSize(sizeDp)
-                        },
-                    )
-                }
+            }
+
+            if (canUndo) {
+                DropdownMenuItem(
+                    text = { Text("Annulla (Ctrl+Z)", color = IrisColors.TextPrimary) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Undo, null, tint = IrisColors.AccentYellow) },
+                    onClick = {
+                        expanded = false
+                        onUndo()
+                    },
+                )
                 HorizontalDivider(color = IrisColors.BorderSubtle)
             }
 
-            if (isPhone) {
+            // Section 1: File, EXIF, Share & Target
+            DropdownMenuItem(
+                text = { Text("Ispeziona singolo file…", color = IrisColors.TextPrimary) },
+                leadingIcon = { Icon(Icons.Outlined.ImageSearch, null, tint = IrisColors.TextSecondary) },
+                onClick = {
+                    expanded = false
+                    onOpenSinglePhoto()
+                },
+            )
+            if (!quickCullMode) {
                 DropdownMenuItem(
-                    text = { Text("Avanzamento automatico", color = IrisColors.TextPrimary) },
+                    text = { Text("EXIF & Istogramma (I)", color = IrisColors.TextPrimary) },
                     leadingIcon = {
                         Icon(
-                            imageVector = if (autoAdvanceOnPick) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                            imageVector = Icons.Rounded.Info,
                             contentDescription = null,
-                            tint = if (autoAdvanceOnPick) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                            tint = if (showExifPanel) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                        )
+                    },
+                    trailingIcon = {
+                        if (showExifPanel) {
+                            Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onToggleExifPanel()
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Apri / Condividi RAW", color = IrisColors.TextPrimary) },
+                leadingIcon = { Icon(Icons.Rounded.Share, null, tint = IrisColors.TextSecondary) },
+                enabled = hasCurrentAsset,
+                onClick = {
+                    expanded = false
+                    onShareRaw()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Auto-Advance dopo Pick (Shift+A)", color = IrisColors.TextPrimary) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (autoAdvanceOnPick) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = null,
+                        tint = if (autoAdvanceOnPick) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onToggleAutoAdvance()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Seleziona cartella SELEZIONATE…", color = IrisColors.TextPrimary) },
+                leadingIcon = { Icon(Icons.Rounded.FolderOpen, null, tint = IrisColors.AccentYellow) },
+                onClick = {
+                    expanded = false
+                    onSelectTargetFolder()
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Azioni batch & Target", color = IrisColors.TextPrimary)
+                        Text(
+                            text = selectedTargetDisplay,
+                            color = IrisColors.TextSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, tint = IrisColors.AccentYellow) },
+                trailingIcon = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = IrisColors.TextSecondary) },
+                onClick = { menuPage = OverflowMenuPage.TARGET_ACTIONS },
+            )
+
+            HorizontalDivider(color = IrisColors.BorderSubtle)
+
+            // Section 2: View modes, Filmstrip, Grid size/columns, Sort
+            DropdownMenuItem(
+                text = { Text("Modalità Quick Cull (Q)", color = IrisColors.TextPrimary) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (quickCullMode) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = null,
+                        tint = if (quickCullMode) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onToggleQuickCullMode()
+                },
+            )
+            if (viewMode == ViewMode.SINGLE && !quickCullMode) {
+                DropdownMenuItem(
+                    text = { Text("Mostra/Nascondi Filmstrip (B)", color = IrisColors.TextPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (filmstripOpen) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                            contentDescription = null,
+                            tint = if (filmstripOpen) IrisColors.AccentYellow else IrisColors.TextSecondary,
                         )
                     },
                     onClick = {
                         expanded = false
-                        onToggleAutoAdvance()
+                        onToggleFilmstrip()
                     },
                 )
-                if (showExifOption && !quickCullMode) {
-                    DropdownMenuItem(
-                        text = { Text("Informazioni EXIF & Istogramma", color = IrisColors.TextPrimary) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                tint = if (showExifPanel) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                            )
-                        },
-                        trailingIcon = {
-                            if (showExifPanel) {
-                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
-                            }
-                        },
-                        onClick = {
-                            expanded = false
-                            onToggleExifPanel()
-                        },
-                    )
-                }
-                if (viewMode == ViewMode.SINGLE && !quickCullMode) {
-                    DropdownMenuItem(
-                        text = { Text("Filmstrip", color = IrisColors.TextPrimary) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (filmstripOpen) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                                contentDescription = null,
-                                tint = if (filmstripOpen) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                            )
-                        },
-                        onClick = {
-                            expanded = false
-                            onToggleFilmstrip()
-                        },
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text("Schermo intero", color = IrisColors.TextPrimary) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (isFullscreen) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                            contentDescription = null,
-                            tint = if (isFullscreen) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onToggleFullscreen()
-                    },
-                )
-                if (viewMode == ViewMode.GRID) {
-                    HorizontalDivider(color = IrisColors.BorderSubtle)
+            }
+            if (viewMode == ViewMode.GRID && !showGridSizeSlider) {
+                if (isPhone) {
                     for (cols in 2..5) {
                         DropdownMenuItem(
                             text = { Text("Colonne griglia: $cols", color = IrisColors.TextPrimary) },
@@ -514,97 +528,27 @@ fun OverflowMenuButton(
                             },
                         )
                     }
-                }
-                HorizontalDivider(color = IrisColors.BorderSubtle)
-            } else if (showTabletGridSizeOption && viewMode == ViewMode.GRID) {
-                for ((label, sizeDp) in listOf(
-                    "Griglia: Miniature piccole" to 160,
-                    "Griglia: Miniature medie" to 210,
-                    "Griglia: Miniature grandi" to 280,
-                )) {
-                    DropdownMenuItem(
-                        text = { Text(label, color = IrisColors.TextPrimary) },
-                        trailingIcon = {
-                            if (kotlin.math.abs(gridThumbSizeDp - sizeDp) <= 20) {
-                                Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
-                            }
-                        },
-                        onClick = {
-                            expanded = false
-                            onSetGridThumbSize(sizeDp)
-                        },
-                    )
-                }
-                HorizontalDivider(color = IrisColors.BorderSubtle)
-            }
-
-            // Section 1: File, Target, Share, Trash
-            DropdownMenuItem(
-                text = { Text("Ispeziona singolo file…", color = IrisColors.TextPrimary) },
-                leadingIcon = { Icon(Icons.Outlined.ImageSearch, null, tint = IrisColors.TextSecondary) },
-                onClick = {
-                    expanded = false
-                    onOpenSinglePhoto()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Seleziona cartella SELEZIONATE…", color = IrisColors.TextPrimary) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, tint = IrisColors.TextSecondary) },
-                onClick = {
-                    expanded = false
-                    onSelectTargetFolder()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Apri / Condividi RAW", color = IrisColors.TextPrimary) },
-                leadingIcon = { Icon(Icons.Rounded.Share, null, tint = IrisColors.TextSecondary) },
-                enabled = hasCurrentAsset,
-                onClick = {
-                    expanded = false
-                    onShareRaw()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Svuota cestino (.iris_trash)", color = IrisColors.RejectedRed) },
-                leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = IrisColors.RejectedRed) },
-                onClick = {
-                    expanded = false
-                    onEmptyTrash()
-                },
-            )
-
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text("Pulisci cache", color = IrisColors.TextPrimary)
-                        if (diskCacheSizeBytes > 0L) {
-                            Text(
-                                text = "Anteprime cartelle · ${formatDiskCacheSize(diskCacheSizeBytes)}",
-                                color = IrisColors.TextSecondary,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
+                } else {
+                    for ((label, sizeDp) in listOf(
+                        "Griglia: Miniature piccole" to 160,
+                        "Griglia: Miniature medie" to 210,
+                        "Griglia: Miniature grandi" to 280,
+                    )) {
+                        DropdownMenuItem(
+                            text = { Text(label, color = IrisColors.TextPrimary) },
+                            trailingIcon = {
+                                if (kotlin.math.abs(gridThumbSizeDp - sizeDp) <= 20) {
+                                    Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
+                                }
+                            },
+                            onClick = {
+                                expanded = false
+                                onSetGridThumbSize(sizeDp)
+                            },
+                        )
                     }
-                },
-                leadingIcon = { Icon(Icons.Outlined.CleaningServices, null, tint = IrisColors.TextSecondary) },
-                onClick = {
-                    expanded = false
-                    onClearCache()
-                },
-            )
-
-            HorizontalDivider(color = IrisColors.BorderSubtle)
-
-            // Section 2: Undo & Sort
-            if (canUndo) {
-                DropdownMenuItem(
-                    text = { Text("Annulla (Ctrl+Z)", color = IrisColors.TextPrimary) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Undo, null, tint = IrisColors.AccentYellow) },
-                    onClick = {
-                        expanded = false
-                        onUndo()
-                    },
-                )
+                }
+                HorizontalDivider(color = IrisColors.BorderSubtle)
             }
             DropdownMenuItem(
                 text = { Text("Ordina per nome naturale", color = IrisColors.TextPrimary) },
@@ -633,7 +577,48 @@ fun OverflowMenuButton(
 
             HorizontalDivider(color = IrisColors.BorderSubtle)
 
-            // Section 3: Preferences
+            // Section 3: Maintenance & Display
+            DropdownMenuItem(
+                text = { Text("Svuota cestino (.iris_trash)", color = IrisColors.RejectedRed) },
+                leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = IrisColors.RejectedRed) },
+                onClick = {
+                    expanded = false
+                    onEmptyTrash()
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Pulisci cache", color = IrisColors.TextPrimary)
+                        if (diskCacheSizeBytes > 0L) {
+                            Text(
+                                text = "Anteprime cartelle · ${formatDiskCacheSize(diskCacheSizeBytes)}",
+                                color = IrisColors.TextSecondary,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                },
+                leadingIcon = { Icon(Icons.Outlined.CleaningServices, null, tint = IrisColors.TextSecondary) },
+                onClick = {
+                    expanded = false
+                    onClearCache()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Schermo intero (F11)", color = IrisColors.TextPrimary) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (isFullscreen) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = null,
+                        tint = if (isFullscreen) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onToggleFullscreen()
+                },
+            )
             DropdownMenuItem(
                 text = { Text("Nascondi barra superiore in Fullscreen", color = IrisColors.TextPrimary) },
                 leadingIcon = {
@@ -646,39 +631,6 @@ fun OverflowMenuButton(
                 onClick = {
                     expanded = false
                     onSetAutoHideTopBarFullscreen(!autoHideTopBarFullscreen)
-                },
-            )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        if (isPhone) "Barra azioni culling" else "Mostra barra culling touch",
-                        color = IrisColors.TextPrimary,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (showThumbCullingRail) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = null,
-                        tint = if (showThumbCullingRail) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                    )
-                },
-                onClick = {
-                    expanded = false
-                    onSetShowThumbCullingRail(!showThumbCullingRail)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Modalità Quick Cull (Q)", color = IrisColors.TextPrimary) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (quickCullMode) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = null,
-                        tint = if (quickCullMode) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                    )
-                },
-                onClick = {
-                    expanded = false
-                    onToggleQuickCullMode()
                 },
             )
             DropdownMenuItem(
@@ -708,7 +660,7 @@ fun OverflowMenuButton(
                 },
             )
             DropdownMenuItem(
-                text = { Text("Scorciatoie da tastiera", color = IrisColors.TextPrimary) },
+                text = { Text("Scorciatoie", color = IrisColors.TextPrimary) },
                 leadingIcon = { Icon(Icons.Rounded.Keyboard, null, tint = IrisColors.TextSecondary) },
                 onClick = {
                     expanded = false

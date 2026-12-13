@@ -33,6 +33,18 @@ enum class SnackbarAction {
     RETRY_TARGET_COPIES,
 }
 
+enum class GestureFeedbackKind {
+    PICKED,
+    REJECTED,
+    CLEARED,
+}
+
+data class GestureFeedback(
+    val kind: GestureFeedbackKind,
+    val label: String,
+    val token: Long,
+)
+
 data class SnackbarNotice(
     val message: String,
     val action: SnackbarAction = SnackbarAction.NONE,
@@ -134,11 +146,10 @@ data class IrisUiState(
     val isDecodingSlow: Boolean = false,
     val isBatchRunning: Boolean = false,
     val showExifPanel: Boolean = false,
-    val filmstripOpen: Boolean = false,
+    val filmstripOpen: Boolean = true,
     val gridThumbSizeDp: Int = IrisConfig.DEFAULT_GRID_THUMB_DP,
     val phoneGridColumns: Int = IrisConfig.DEFAULT_PHONE_GRID_COLUMNS,
     val showCullingPill: Boolean = true,
-    val showThumbCullingRail: Boolean = true,
     val isFullscreen: Boolean = false,
     val overlaysVisible: Boolean = true,
     val topBarVisibleInFullscreen: Boolean = true,
@@ -150,6 +161,7 @@ data class IrisUiState(
     val copyIncludeJpg: Boolean = true,
     val autoAdvanceOnPick: Boolean = false,
     val quickCullMode: Boolean = false,
+    val gestureFeedback: GestureFeedback? = null,
     val targetSyncByAssetId: Map<Long, TargetAssetStatus> = emptyMap(),
     val targetQueuePendingCount: Int = 0,
     val pendingRemovalAsset: PhotoAsset? = null,

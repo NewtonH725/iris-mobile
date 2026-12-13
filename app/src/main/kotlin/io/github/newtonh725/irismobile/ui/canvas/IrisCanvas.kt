@@ -1,6 +1,9 @@
 package io.github.newtonh725.irismobile.ui.canvas
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +28,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -296,6 +300,8 @@ fun IrisCanvas(
     bitmap: Bitmap,
     controller: IrisCanvasController,
     onSingleTapInFit: () -> Unit,
+    onVerticalSwipeUp: () -> Unit = {},
+    onVerticalSwipeDown: () -> Unit = {},
     isPagerScrolling: () -> Boolean = { false },
     onUserInteraction: () -> Unit = {},
     isProgressivePlaceholder: Boolean = false,
@@ -307,12 +313,23 @@ fun IrisCanvas(
     val scope = rememberCoroutineScope()
 
     val latestSingleTap by rememberUpdatedState(onSingleTapInFit)
+    val latestSwipeUp by rememberUpdatedState(onVerticalSwipeUp)
+    val latestSwipeDown by rememberUpdatedState(onVerticalSwipeDown)
     val latestIsPagerScrolling by rememberUpdatedState(isPagerScrolling)
     val latestUserInteraction by rememberUpdatedState(onUserInteraction)
 
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var lastResetKey by remember { mutableStateOf<Pair<Long, Bitmap>?>(null) }
     var lastAssetId by remember { mutableStateOf<Long?>(null) }
+    var verticalDragVisualOffset by remember { mutableFloatStateOf(0f) }
+    val animatedVerticalOffset by animateFloatAsState(
+        targetValue = verticalDragVisualOffset,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "verticalCullDragOffset",
+    )
 
     LaunchedEffect(assetId, bitmap) {
         val key = assetId to bitmap
@@ -394,10 +411,13 @@ fun IrisCanvas(
                         var pinchStarted = false
                         var handedOffToPager = false
                         var decidedZoomGesture = false
+                        var isVerticalCullDrag = false
                         var prevCentroid = downPos
                         var prevSpan = 0f
                         var prevSinglePos = downPos
                         var cumulativeDrag = Offset.Zero
+                        val minVerticalSwipePx = 56.dp.toPx()
+                        val maxVerticalVisualShiftPx = 32.dp.toPx()
 
                         val startedInFit = controller.isFitMode
                         val startedAtLeftEdge = controller.isAtLeftEdge()
@@ -429,6 +449,17 @@ fun IrisCanvas(
                                 holdJob?.cancel()
                                 if (controller.isHoldZoomActive) {
                                     controller.endHoldOneToOne()
+                                } else if (isVerticalCullDrag) {
+                                    if (abs(cumulativeDrag.y) >= minVerticalSwipePx &&
+                                        abs(cumulativeDrag.y) > abs(cumulativeDrag.x) * 1.5f
+                                    ) {
+                                        if (cumulativeDrag.y < 0f) {
+                                            latestSwipeUp()
+                                        } else {
+                                            latestSwipeDown()
+                                        }
+                                    }
+                                    verticalDragVisualOffset = 0f
                                 } else if (!movedBeyondSlop && !wasMultiTouch && !handedOffToPager && !pagerActiveOnPress) {
                                     val sinceLast = downTime - lastTapTimeMs
                                     val dist = (downPos - lastTapPos).getDistance()
@@ -452,6 +483,8 @@ fun IrisCanvas(
 
                             if (pressed.size >= 2) {
                                 holdJob?.cancel()
+                                verticalDragVisualOffset = 0f
+                                isVerticalCullDrag = false
                                 if (handedOffToPager || pressed.any { it.isConsumed }) {
                                     handedOffToPager = true
                                     continue
@@ -521,8 +554,21 @@ fun IrisCanvas(
                                             current.consume()
                                         }
                                     }
+                                } else if (!handedOffToPager && !pagerActiveOnPress) {
+                                    if (!isVerticalCullDrag &&
+                                        movedBeyondSlop &&
+                                        abs(cumulativeDrag.y) > abs(cumulativeDrag.x) * 1.5f
+                                    ) {
+                                        isVerticalCullDrag = true
+                                        holdJob?.cancel()
+                                    }
+                                    if (isVerticalCullDrag) {
+                                        verticalDragVisualOffset = (cumulativeDrag.y * 0.22f)
+                                            .coerceIn(-maxVerticalVisualShiftPx, maxVerticalVisualShiftPx)
+                                        current.consume()
+                                    }
                                 }
-                                // In Fit mode with 1 finger: intentionally leave moves unconsumed so
+                                // In Fit mode with horizontal 1-finger drag: leave moves unconsumed so
                                 // HorizontalPager tracks the finger 1:1 immediately after touchSlop.
                             }
                         }
@@ -541,7 +587,8 @@ fun IrisCanvas(
             val dstH = (imgH * currentScale).roundToInt().coerceAtLeast(1)
 
             val topLeftX = (size.width / 2f + controller.offset.x - dstW / 2f).roundToInt()
-            val topLeftY = (size.height / 2f + controller.offset.y - dstH / 2f).roundToInt()
+            val extraY = if (controller.isFitMode) animatedVerticalOffset else 0f
+            val topLeftY = (size.height / 2f + controller.offset.y + extraY - dstH / 2f).roundToInt()
 
             val quality = when {
                 isProgressivePlaceholder -> FilterQuality.Medium

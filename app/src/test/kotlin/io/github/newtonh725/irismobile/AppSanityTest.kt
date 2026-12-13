@@ -5,10 +5,16 @@ import io.github.newtonh725.irismobile.core.model.CullingMetadata
 import io.github.newtonh725.irismobile.core.model.FilterMode
 import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.decoder.AndroidImageDecoder
+import io.github.newtonh725.irismobile.storage.IrisConfig
+import io.github.newtonh725.irismobile.ui.adaptive.IrisLayoutProfile
 import io.github.newtonh725.irismobile.ui.canvas.IrisCanvasController
+import io.github.newtonh725.irismobile.ui.screen.phone.PhoneLayoutMetrics
 import io.github.newtonh725.irismobile.ui.state.ActiveDialog
 import io.github.newtonh725.irismobile.ui.state.FilterCounts
+import io.github.newtonh725.irismobile.ui.state.GestureFeedback
+import io.github.newtonh725.irismobile.ui.state.GestureFeedbackKind
 import io.github.newtonh725.irismobile.ui.state.IrisUiState
+import io.github.newtonh725.irismobile.ui.state.ViewMode
 import io.github.newtonh725.irismobile.updater.ReleaseInfo
 import kotlin.math.max
 import org.junit.Assert.assertEquals
@@ -145,5 +151,30 @@ class AppSanityTest {
         assertTrue(page1.isFitMode)
         assertTrue(coordinator.isFitMode)
         assertEquals(0.2f, coordinator.fitScale, 0.001f)
+    }
+
+    @Test
+    fun filmstripOpenByDefaultAndUnifiedSnackbarOffsetsClearDock() {
+        assertTrue(IrisConfig().filmstripOpen)
+        val defaultState = IrisUiState()
+        assertTrue(defaultState.filmstripOpen)
+        val loadedState = defaultState.copy(isScanning = true)
+
+        val phoneProfile = IrisLayoutProfile.resolve(412f, 915f)
+        val tabletProfile = IrisLayoutProfile.resolve(1352f, 846f)
+
+        val phoneOpen = PhoneLayoutMetrics.snackbarBottomPadding(loadedState, phoneProfile)
+        val tabletOpen = PhoneLayoutMetrics.snackbarBottomPadding(loadedState, tabletProfile)
+        val phoneClosed = PhoneLayoutMetrics.snackbarBottomPadding(loadedState.copy(filmstripOpen = false), phoneProfile)
+        val quickCull = PhoneLayoutMetrics.snackbarBottomPadding(loadedState.copy(quickCullMode = true), phoneProfile)
+        val gridMode = PhoneLayoutMetrics.snackbarBottomPadding(loadedState.copy(viewMode = ViewMode.GRID), phoneProfile)
+
+        assertTrue(tabletOpen > phoneOpen)
+        assertTrue(phoneOpen > phoneClosed)
+        assertTrue(phoneClosed > quickCull)
+        assertEquals(20f, gridMode.value, 0.001f)
+
+        val feedback = GestureFeedback(GestureFeedbackKind.PICKED, "✓ Picked", 1L)
+        assertEquals(GestureFeedbackKind.PICKED, feedback.kind)
     }
 }

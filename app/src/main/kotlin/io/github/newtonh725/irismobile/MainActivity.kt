@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
                     onLastPhoto = viewModel::lastPhoto,
                     onToggleGridView = viewModel::toggleGridView,
                     onToggleFilmstrip = viewModel::toggleFilmstrip,
+                    onSetFilmstripOpen = viewModel::setFilmstripOpen,
                     onToggleCullingPill = viewModel::toggleCullingPill,
                     onSetGridThumbSize = viewModel::setGridThumbSizeDp,
                     onAdjustGridThumbSize = viewModel::adjustGridThumbSize,
@@ -122,13 +123,18 @@ class MainActivity : ComponentActivity() {
                     onUserInteraction = viewModel::onUserInteraction,
                     onHandleEscape = viewModel::handleEscape,
                     onSetAutoHideTopBarFullscreen = viewModel::setAutoHideTopBarFullscreen,
-                    onSetShowThumbCullingRail = viewModel::setShowThumbCullingRail,
                     onSetCheckUpdatesOnStartup = viewModel::setCheckUpdatesOnStartup,
                     onToggleCopyIncludeJpg = viewModel::toggleCopyIncludeJpg,
                     onToggleAutoAdvance = viewModel::toggleAutoAdvanceOnPick,
                     onToggleQuickCullMode = viewModel::toggleQuickCullMode,
                     onRatingTap = viewModel::setRating,
                     onTogglePickFlag = viewModel::togglePickFlag,
+                    onVerticalSwipePick = { assetId ->
+                        viewModel.triggerVerticalCullGesture(assetId, io.github.newtonh725.irismobile.core.model.PickFlag.PICKED)
+                    },
+                    onVerticalSwipeReject = { assetId ->
+                        viewModel.triggerVerticalCullGesture(assetId, io.github.newtonh725.irismobile.core.model.PickFlag.REJECTED)
+                    },
                     onClearPickFlag = viewModel::clearPickFlag,
                     onTrashCurrent = viewModel::trashCurrentAsset,
                     onSetRatingForAsset = viewModel::setRatingForAsset,

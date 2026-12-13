@@ -70,6 +70,8 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     private var fullscreenHideJob: Job? = null
     private var topBarHideJob: Job? = null
     private var snackbarDismissJob: Job? = null
+    private var gestureFeedbackJob: Job? = null
+    private var gestureFeedbackSeq: Long = 0L
     private var targetScanJob: Job? = null
     private var xmpHydrationJob: Job? = null
     private var diskCacheSizeJob: Job? = null
@@ -136,7 +138,6 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                             selectedTargetUri = cfg.selectedTargetUri,
                             selectedTargetDisplay = targetLabel,
                             autoHideTopBarFullscreen = cfg.autoHideTopBarFullscreen,
-                            showThumbCullingRail = cfg.showThumbCullingRail,
                             lastOpenedFolderUri = cfg.lastOpenedFolderUri,
                             copyIncludeJpg = cfg.copyIncludeJpg,
                             autoAdvanceOnPick = cfg.autoAdvanceOnPick,
@@ -601,9 +602,13 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleFilmstrip() {
-        val next = !_uiState.value.filmstripOpen
-        _uiState.update { it.copy(filmstripOpen = next) }
-        viewModelScope.launch { configRepo.setFilmstripOpen(next) }
+        setFilmstripOpen(!_uiState.value.filmstripOpen)
+    }
+
+    fun setFilmstripOpen(open: Boolean) {
+        if (_uiState.value.filmstripOpen == open) return
+        _uiState.update { it.copy(filmstripOpen = open) }
+        viewModelScope.launch { configRepo.setFilmstripOpen(open) }
         onUserInteraction()
     }
 
@@ -643,11 +648,6 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(topBarVisibleInFullscreen = true) }
             }
         }
-    }
-
-    fun setShowThumbCullingRail(show: Boolean) {
-        _uiState.update { it.copy(showThumbCullingRail = show) }
-        viewModelScope.launch { configRepo.setShowThumbCullingRail(show) }
     }
 
     fun setCheckUpdatesOnStartup(enabled: Boolean) {
@@ -831,6 +831,41 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun togglePickFlag(flag: PickFlag) {
         val asset = _uiState.value.currentAsset ?: return
         togglePickFlagForAsset(asset.id, flag)
+    }
+
+    fun triggerVerticalCullGesture(assetId: Long, flag: PickFlag) {
+        val asset = _uiState.value.allAssets.firstOrNull { it.id == assetId } ?: return
+        val nextPick = if (flag == PickFlag.NONE || asset.culling.pick == flag) PickFlag.NONE else flag
+        togglePickFlagForAsset(asset.id, flag)
+        val feedback = when (nextPick) {
+            PickFlag.PICKED -> GestureFeedback(
+                kind = GestureFeedbackKind.PICKED,
+                label = "✓ Picked",
+                token = ++gestureFeedbackSeq,
+            )
+            PickFlag.REJECTED -> GestureFeedback(
+                kind = GestureFeedbackKind.REJECTED,
+                label = "✕ Scartata",
+                token = ++gestureFeedbackSeq,
+            )
+            PickFlag.NONE -> GestureFeedback(
+                kind = GestureFeedbackKind.CLEARED,
+                label = if (flag == PickFlag.PICKED) "Pick rimosso" else "Scarto rimosso",
+                token = ++gestureFeedbackSeq,
+            )
+        }
+        gestureFeedbackJob?.cancel()
+        _uiState.update { it.copy(gestureFeedback = feedback) }
+        gestureFeedbackJob = viewModelScope.launch {
+            delay(GESTURE_FEEDBACK_MS)
+            _uiState.update { current ->
+                if (current.gestureFeedback?.token == feedback.token) {
+                    current.copy(gestureFeedback = null)
+                } else {
+                    current
+                }
+            }
+        }
     }
 
     fun togglePickFlagForAsset(assetId: Long, flag: PickFlag) {
@@ -1611,6 +1646,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         fullscreenHideJob?.cancel()
         topBarHideJob?.cancel()
         snackbarDismissJob?.cancel()
+        gestureFeedbackJob?.cancel()
         targetScanJob?.cancel()
         xmpHydrationJob?.cancel()
         diskCacheSizeJob?.cancel()
@@ -1622,6 +1658,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         private const val FULLSCREEN_OVERLAY_HIDE_MS = 2_000L
         private const val FULLSCREEN_TOPBAR_HIDE_MS = 5_000L
         private const val SNACKBAR_DURATION_MS = 5_000L
+        private const val GESTURE_FEEDBACK_MS = 700L
         private const val XMP_HYDRATION_BATCH_SIZE = 50
     }
 }

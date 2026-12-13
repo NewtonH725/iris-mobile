@@ -74,11 +74,11 @@ private val GUIDE_SECTIONS = listOf(
     GuideSection(
         title = "Panoramica & Navigazione",
         summary = "Iris Mobile scansiona ricorsivamente cartelle e sottocartelle, unisce le coppie RAW + JPG + XMP per ogni directory e decodifica istantaneamente le anteprime integrate senza demosaicizzazione lenta.",
-        badges = listOf("→ / ←", "Swipe", "G Griglia", "B Filmstrip", "Scansione Ricorsiva"),
+        badges = listOf("→ / ←", "Swipe 1:1", "G Griglia", "Handle Filmstrip", "B Filmstrip"),
         callouts = listOf(
             GuideCallout(1, "Scansione Ricorsiva & Esclusione Target", "Quando apri una cartella esplora automaticamente le sottocartelle (escludendo cartelle nascoste e la cartella Target attiva) e accoppia RAW+JPG+XMP per directory."),
-            GuideCallout(2, "Vista Singola & Griglia", "Premi G o tocca l'icona griglia per passare tra Vista Singola (con frecce flottanti < / >) e Griglia adattiva. Tieni premuta una miniatura in Griglia per il menu culling rapido."),
-            GuideCallout(3, "Filmstrip & Cache Predittiva", "Premi B per aprire la striscia inferiore; intanto i fotogrammi N+1..N+3 e N-1..N-2 vengono pre-caricati in RAM."),
+            GuideCallout(2, "Vista Singola & Griglia", "Scorri lateralmente 1:1 tra gli scatti, usa G o l'icona griglia per passare alla Griglia adattiva. Tieni premuta una miniatura in Griglia per il menu culling rapido."),
+            GuideCallout(3, "Filmstrip Aperta di Default con Handle", "La Filmstrip parte aperta in basso (72 dp su smartphone, 104 dp su tablet). Trascina verso il basso la maniglia (o premi B) per chiuderla lasciando una linguetta discreta; tocca o trascina su per riaprirla."),
         ),
     ),
     GuideSection(
@@ -132,13 +132,13 @@ private val GUIDE_SECTIONS = listOf(
         ),
     ),
     GuideSection(
-        title = "Scorciatoie & Gesti Tablet",
-        summary = "Progettato sia per l'uso con il solo pollice sul divano sia per la massima velocità con tastiera fisica e stilo.",
-        badges = listOf("Rail Touch", "Tastiera Fisica", "Hover Stilo + Z", "Rotella Mouse", "Tab Pillola"),
+        title = "Scorciatoie & Gesti Touch",
+        summary = "Progettato per il culling a una mano tramite gesti verticali e dock flottante espandibile, oppure alla massima velocità con tastiera fisica e stilo.",
+        badges = listOf("Swipe Su Pick", "Swipe Giù Scarta", "Dock 0..5★", "Tastiera Fisica", "Hover Stilo + Z"),
         callouts = listOf(
-            GuideCallout(1, "Rail Touch Ergonomici", "Pulsanti laterali raggiungibili col pollice per Pick, Scarta, Cestino, Copia in Selezionate e Condividi RAW (disattivabili dal menu)."),
-            GuideCallout(2, "Tastiera Fisica Desktop-Grade", "Tutte le scorciatoie di Iris Desktop: Ctrl+O / Ctrl+Shift+O, Frecce, P/X/U, 1..5, G, B, Z, I, F11, Canc, Shift+C/M, Ctrl+Z."),
-            GuideCallout(3, "Stilo & Mouse", "Hover con stilo/trackpad per ancorare lo zoom Z al puntatore e rotella per zoom fluido 1.15x."),
+            GuideCallout(1, "Culling Gesture-First (Modalità Fit)", "Scorri verso l'alto sulla foto per Pick (✓ verde + copia Target se configurato) e verso il basso per Scarta (✕ rosso), senza interferire con zoom o pan."),
+            GuideCallout(2, "Dock Flottante Espandibile (0..5 ★)", "Tocca la pillola in basso per espandere le 5 azioni rapide (Pick, selettore stelle 0..5, Scarta, Target e Cestino). Si richiude automaticamente dopo 3,5 s o toccando la foto."),
+            GuideCallout(3, "Tastiera, Stilo & Mouse", "Tutte le scorciatoie desktop (Ctrl+O, Frecce, P/X/U, 1..5, G, B, Z, I, F11, Canc, Ctrl+Z), hover stilo/mouse per Z e rotella zoom 1.15x."),
         ),
     ),
 )
