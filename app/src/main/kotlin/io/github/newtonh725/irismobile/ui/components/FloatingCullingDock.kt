@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,22 +53,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
 import io.github.newtonh725.irismobile.core.culling.TargetSyncState
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.PickFlag
+import io.github.newtonh725.irismobile.ui.adaptive.LocalIrisLayout
 import io.github.newtonh725.irismobile.ui.state.GestureFeedback
 import io.github.newtonh725.irismobile.ui.state.GestureFeedbackKind
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
+import io.github.newtonh725.irismobile.ui.theme.IrisTextStyles
 import kotlinx.coroutines.delay
 
 /**
  * Unified floating expandable culling dock shared by Phone and Tablet Single View.
- * - Compact state (default): translucent pill showing Pick/Reject dot + Star rating (+ Target sync).
- * - Expanded state (on tap): 5 vital actions (Pick, Compact 0..5 Star Selector, Reject, Target, Trash)
- *   plus collapse button, auto-collapsing after 3.5 s of inactivity, on photo change, or photo tap.
+ * Automatically compacts on narrow screens (`< 380dp`) so all 6 actions and the 0..5 star strip
+ * fit comfortably without horizontal clipping.
  */
 @Composable
 fun FloatingCullingDock(
@@ -79,9 +83,19 @@ fun FloatingCullingDock(
     onTargetAction: () -> Unit,
     onTrash: () -> Unit,
     modifier: Modifier = Modifier,
+    onStarStripOpenChange: (Boolean) -> Unit = {},
 ) {
     var starStripOpen by remember { mutableStateOf(false) }
     var interactionNonce by remember { mutableIntStateOf(0) }
+    val latestOnStarStripOpenChange by rememberUpdatedState(onStarStripOpenChange)
+
+    val layoutWidth = LocalIrisLayout.current.widthDp
+    val ultraCompact = layoutWidth < 380f
+
+    fun setStarOpen(open: Boolean) {
+        starStripOpen = open
+        latestOnStarStripOpenChange(open)
+    }
 
     fun bumpTimer() {
         interactionNonce++
@@ -89,7 +103,7 @@ fun FloatingCullingDock(
 
     // Auto-collapse when switching photos
     LaunchedEffect(asset.id) {
-        starStripOpen = false
+        setStarOpen(false)
         if (expanded) {
             onExpandedChange(false)
         }
@@ -98,7 +112,7 @@ fun FloatingCullingDock(
     // Close star micro-strip whenever dock collapses
     LaunchedEffect(expanded) {
         if (!expanded) {
-            starStripOpen = false
+            setStarOpen(false)
         }
     }
 
@@ -106,7 +120,7 @@ fun FloatingCullingDock(
     LaunchedEffect(expanded, interactionNonce) {
         if (expanded) {
             delay(DOCK_AUTO_COLLAPSE_MS)
-            starStripOpen = false
+            setStarOpen(false)
             onExpandedChange(false)
         }
     }
@@ -128,9 +142,10 @@ fun FloatingCullingDock(
         ) {
             CompactStarStrip(
                 currentRating = asset.culling.rating,
+                ultraCompact = ultraCompact,
                 onSelectRating = { rating ->
                     onRatingTap(rating)
-                    starStripOpen = false
+                    setStarOpen(false)
                     bumpTimer()
                 },
             )
@@ -150,13 +165,14 @@ fun FloatingCullingDock(
                 asset = asset,
                 targetStatus = targetStatus,
                 starStripOpen = starStripOpen,
+                ultraCompact = ultraCompact,
                 onTogglePick = {
                     bumpTimer()
                     onTogglePick(PickFlag.PICKED)
                 },
                 onToggleStarStrip = {
                     bumpTimer()
-                    starStripOpen = !starStripOpen
+                    setStarOpen(!starStripOpen)
                 },
                 onToggleReject = {
                     bumpTimer()
@@ -168,11 +184,12 @@ fun FloatingCullingDock(
                 },
                 onTrash = {
                     bumpTimer()
+                    setStarOpen(false)
                     onExpandedChange(false)
                     onTrash()
                 },
                 onCollapse = {
-                    starStripOpen = false
+                    setStarOpen(false)
                     onExpandedChange(false)
                 },
             )
@@ -193,24 +210,33 @@ private fun CompactDockPill(
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(CircleShape)
-            .background(Color(0xE01C1C1E))
+            .background(IrisColors.OverlayGlass)
             .border(1.dp, IrisColors.AccentYellow.copy(alpha = 0.85f), CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        val dotColor = when (pick) {
-            PickFlag.PICKED -> IrisColors.PickedGreen
-            PickFlag.REJECTED -> IrisColors.RejectedRed
-            PickFlag.NONE -> IrisColors.TextSecondary.copy(alpha = 0.45f)
+        when (pick) {
+            PickFlag.PICKED -> Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = "Picked",
+                tint = IrisColors.PickedGreen,
+                modifier = Modifier.size(14.dp),
+            )
+            PickFlag.REJECTED -> Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Scartata",
+                tint = IrisColors.RejectedRed,
+                modifier = Modifier.size(14.dp),
+            )
+            PickFlag.NONE -> Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(IrisColors.TextSecondary.copy(alpha = 0.45f)),
+            )
         }
-        Box(
-            modifier = Modifier
-                .size(9.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
 
         Icon(
             imageVector = if (rating > 0) Icons.Rounded.Star else Icons.Rounded.StarBorder,
@@ -223,36 +249,31 @@ private fun CompactDockPill(
             Text(
                 text = rating.toString(),
                 color = IrisColors.AccentYellow,
+                style = IrisTextStyles.PillNumeric,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
             )
         }
 
         when (targetStatus.state) {
-            TargetSyncState.COPIED -> {
-                Text(
-                    text = "✓",
-                    color = IrisColors.PickedGreen,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            TargetSyncState.COPIED -> Icon(
+                imageVector = Icons.Rounded.CloudDone,
+                contentDescription = "In Target",
+                tint = IrisColors.TargetCyan,
+                modifier = Modifier.size(14.dp),
+            )
             TargetSyncState.QUEUED,
-            TargetSyncState.COPYING -> {
-                CircularProgressIndicator(
-                    color = IrisColors.AccentYellow,
-                    strokeWidth = 1.6.dp,
-                    modifier = Modifier.size(11.dp),
-                )
-            }
-            TargetSyncState.ERROR -> {
-                Text(
-                    text = "!",
-                    color = IrisColors.RejectedRed,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            TargetSyncState.COPYING -> CircularProgressIndicator(
+                color = IrisColors.TargetCyan,
+                strokeWidth = 1.6.dp,
+                modifier = Modifier.size(11.dp),
+            )
+            TargetSyncState.ERROR -> Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = "Errore Target",
+                tint = IrisColors.RejectedRed,
+                modifier = Modifier.size(14.dp),
+            )
             TargetSyncState.NOT_COPIED -> Unit
         }
 
@@ -270,6 +291,7 @@ private fun ExpandedDockCapsule(
     asset: PhotoAsset,
     targetStatus: TargetAssetStatus,
     starStripOpen: Boolean,
+    ultraCompact: Boolean,
     onTogglePick: () -> Unit,
     onToggleStarStrip: () -> Unit,
     onToggleReject: () -> Unit,
@@ -279,37 +301,40 @@ private fun ExpandedDockCapsule(
 ) {
     val pick = asset.culling.pick
     val rating = asset.culling.rating
+    val actionSize = if (ultraCompact) 40.dp else 44.dp
+    val spacing = if (ultraCompact) 4.dp else 6.dp
 
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(28.dp))
-            .background(Color(0xEB1C1C1E))
+            .background(IrisColors.OverlayGlassDense)
             .border(1.dp, IrisColors.BorderSubtle, RoundedCornerShape(28.dp))
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = if (ultraCompact) 6.dp else 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing),
     ) {
         // 1. Pick
         DockIconAction(
             icon = Icons.Rounded.Check,
             contentDescription = "Pick (P)",
             tint = if (pick == PickFlag.PICKED) IrisColors.PickedText else IrisColors.PickedGreen,
-            containerColor = if (pick == PickFlag.PICKED) IrisColors.PickedGreen else Color(0xFF262629),
+            containerColor = if (pick == PickFlag.PICKED) IrisColors.PickedGreen else IrisColors.SurfaceControl,
             borderColor = if (pick == PickFlag.PICKED) IrisColors.PickedGreen else IrisColors.BorderSubtle,
+            buttonSize = actionSize,
             onClick = onTogglePick,
         )
 
         // 2. Compact Star Selector trigger (★ or ★ 3)
         Row(
             modifier = Modifier
-                .heightIn(min = 44.dp)
-                .widthIn(min = 48.dp)
+                .heightIn(min = actionSize)
+                .widthIn(min = if (ultraCompact) 44.dp else 48.dp)
                 .clip(CircleShape)
                 .background(
                     when {
                         starStripOpen -> IrisColors.AccentYellow.copy(alpha = 0.24f)
                         rating > 0 -> IrisColors.AccentYellow.copy(alpha = 0.16f)
-                        else -> Color(0xFF262629)
+                        else -> IrisColors.SurfaceControl
                     },
                 )
                 .border(
@@ -318,7 +343,7 @@ private fun ExpandedDockCapsule(
                     CircleShape,
                 )
                 .clickable(onClick = onToggleStarStrip)
-                .padding(horizontal = 11.dp, vertical = 8.dp),
+                .padding(horizontal = if (ultraCompact) 9.dp else 11.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -326,12 +351,13 @@ private fun ExpandedDockCapsule(
                 imageVector = if (rating > 0) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                 contentDescription = "Valutazione stelle",
                 tint = if (rating > 0 || starStripOpen) IrisColors.AccentYellow else IrisColors.TextPrimary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(if (ultraCompact) 18.dp else 20.dp),
             )
             if (rating > 0) {
                 Text(
                     text = rating.toString(),
                     color = IrisColors.AccentYellow,
+                    style = IrisTextStyles.PillNumeric,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -343,14 +369,16 @@ private fun ExpandedDockCapsule(
             icon = Icons.Rounded.Close,
             contentDescription = "Scarta (X)",
             tint = if (pick == PickFlag.REJECTED) Color.White else IrisColors.RejectedRed,
-            containerColor = if (pick == PickFlag.REJECTED) IrisColors.RejectedRed else Color(0xFF262629),
+            containerColor = if (pick == PickFlag.REJECTED) IrisColors.RejectedRed else IrisColors.SurfaceControl,
             borderColor = if (pick == PickFlag.REJECTED) IrisColors.RejectedRed else IrisColors.BorderSubtle,
+            buttonSize = actionSize,
             onClick = onToggleReject,
         )
 
         // 4. Target / Selezionate
         DockTargetAction(
             targetStatus = targetStatus,
+            buttonSize = actionSize,
             onClick = onTargetAction,
         )
 
@@ -359,8 +387,9 @@ private fun ExpandedDockCapsule(
             icon = Icons.Rounded.DeleteOutline,
             contentDescription = "Sposta nel cestino (Canc)",
             tint = IrisColors.TextPrimary,
-            containerColor = Color(0xFF262629),
+            containerColor = IrisColors.SurfaceControl,
             borderColor = IrisColors.BorderSubtle,
+            buttonSize = actionSize,
             onClick = onTrash,
         )
 
@@ -371,6 +400,7 @@ private fun ExpandedDockCapsule(
             tint = IrisColors.TextSecondary,
             containerColor = Color.Transparent,
             borderColor = Color.Transparent,
+            buttonSize = actionSize,
             onClick = onCollapse,
         )
     }
@@ -379,12 +409,15 @@ private fun ExpandedDockCapsule(
 @Composable
 private fun CompactStarStrip(
     currentRating: Int,
+    ultraCompact: Boolean,
     onSelectRating: (Int) -> Unit,
 ) {
+    val itemMinW = if (ultraCompact) 38.dp else 42.dp
+    val itemMinH = if (ultraCompact) 40.dp else 44.dp
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xF01C1C1E))
+            .background(IrisColors.OverlayGlassDense)
             .border(1.dp, IrisColors.AccentYellow.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -392,22 +425,33 @@ private fun CompactStarStrip(
     ) {
         for (value in 0..5) {
             val active = value == currentRating
-            Box(
+            Row(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 42.dp, minHeight = 44.dp)
+                    .defaultMinSize(minWidth = itemMinW, minHeight = itemMinH)
                     .clip(CircleShape)
-                    .background(if (active) IrisColors.AccentYellow else Color(0xFF262629))
+                    .background(if (active) IrisColors.AccentYellow else IrisColors.SurfaceControl)
                     .border(
                         1.dp,
                         if (active) IrisColors.AccentYellow else IrisColors.BorderSubtle,
                         CircleShape,
                     )
-                    .clickable { onSelectRating(value) },
-                contentAlignment = Alignment.Center,
+                    .clickable { onSelectRating(value) }
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
             ) {
+                if (value > 0) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = if (active) IrisColors.OnAccent else IrisColors.AccentYellow,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
                 Text(
-                    text = if (value == 0) "0" else "★$value",
+                    text = value.toString(),
                     color = if (active) IrisColors.OnAccent else IrisColors.TextPrimary,
+                    style = IrisTextStyles.PillNumeric,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -419,16 +463,18 @@ private fun CompactStarStrip(
 @Composable
 private fun DockTargetAction(
     targetStatus: TargetAssetStatus,
+    buttonSize: Dp,
     onClick: () -> Unit,
 ) {
     when (targetStatus.state) {
         TargetSyncState.COPIED -> {
             DockIconAction(
                 icon = Icons.Rounded.CloudDone,
-                contentDescription = "In Target ✓ (tocca per rimuovere copia)",
-                tint = IrisColors.PickedText,
-                containerColor = IrisColors.PickedGreen,
-                borderColor = IrisColors.PickedGreen,
+                contentDescription = "In Target (tocca per rimuovere copia)",
+                tint = IrisColors.TargetText,
+                containerColor = IrisColors.TargetCyan,
+                borderColor = IrisColors.TargetCyan,
+                buttonSize = buttonSize,
                 onClick = onClick,
             )
         }
@@ -436,15 +482,15 @@ private fun DockTargetAction(
         TargetSyncState.COPYING -> {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(buttonSize)
                     .clip(CircleShape)
-                    .background(Color(0xFF262629))
-                    .border(1.dp, IrisColors.AccentYellow, CircleShape)
+                    .background(IrisColors.SurfaceControl)
+                    .border(1.dp, IrisColors.TargetCyan, CircleShape)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(
-                    color = IrisColors.AccentYellow,
+                    color = IrisColors.TargetCyan,
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(20.dp),
                 )
@@ -455,8 +501,9 @@ private fun DockTargetAction(
                 icon = Icons.Rounded.ErrorOutline,
                 contentDescription = "Errore copia Target (tocca per riprovare)",
                 tint = IrisColors.RejectedRed,
-                containerColor = Color(0xFF262629),
+                containerColor = IrisColors.SurfaceControl,
                 borderColor = IrisColors.RejectedRed,
+                buttonSize = buttonSize,
                 onClick = onClick,
             )
         }
@@ -465,8 +512,9 @@ private fun DockTargetAction(
                 icon = Icons.AutoMirrored.Rounded.DriveFileMove,
                 contentDescription = "Copia in Target",
                 tint = IrisColors.AccentYellow,
-                containerColor = Color(0xFF262629),
+                containerColor = IrisColors.SurfaceControl,
                 borderColor = IrisColors.BorderSubtle,
+                buttonSize = buttonSize,
                 onClick = onClick,
             )
         }
@@ -480,11 +528,12 @@ private fun DockIconAction(
     tint: Color,
     containerColor: Color,
     borderColor: Color,
+    buttonSize: Dp = 44.dp,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(containerColor)
             .border(1.dp, borderColor, CircleShape)
@@ -515,32 +564,43 @@ fun GestureFeedbackBadge(
         modifier = modifier,
     ) {
         if (feedback != null) {
-            val (bg, fg, border) = when (feedback.kind) {
-                GestureFeedbackKind.PICKED -> Triple(
-                    Color(0xE6143321),
-                    IrisColors.PickedGreen,
-                    IrisColors.PickedGreen,
+            val (bg, fg, border, icon) = when (feedback.kind) {
+                GestureFeedbackKind.PICKED -> FeedbackVisual(
+                    bg = IrisColors.FeedbackPickedBg,
+                    fg = IrisColors.PickedGreen,
+                    border = IrisColors.PickedGreen,
+                    icon = Icons.Rounded.Check,
                 )
-                GestureFeedbackKind.REJECTED -> Triple(
-                    Color(0xE63B1214),
-                    IrisColors.RejectedRed,
-                    IrisColors.RejectedRed,
+                GestureFeedbackKind.REJECTED -> FeedbackVisual(
+                    bg = IrisColors.FeedbackRejectedBg,
+                    fg = IrisColors.RejectedRed,
+                    border = IrisColors.RejectedRed,
+                    icon = Icons.Rounded.Close,
                 )
-                GestureFeedbackKind.CLEARED -> Triple(
-                    Color(0xE61C1C1E),
-                    IrisColors.TextPrimary,
-                    IrisColors.BorderSubtle,
+                GestureFeedbackKind.CLEARED -> FeedbackVisual(
+                    bg = IrisColors.OverlayGlassDense,
+                    fg = IrisColors.TextPrimary,
+                    border = IrisColors.BorderSubtle,
+                    icon = Icons.Rounded.RemoveCircleOutline,
                 )
             }
-            Box(
+            Row(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(bg)
                     .border(1.5.dp, border, CircleShape)
                     .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(18.dp),
+                )
                 Text(
-                    text = feedback.label,
+                    text = feedback.label.removePrefix("✓ ").removePrefix("✕ "),
                     color = fg,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
@@ -550,5 +610,12 @@ fun GestureFeedbackBadge(
         }
     }
 }
+
+private data class FeedbackVisual(
+    val bg: Color,
+    val fg: Color,
+    val border: Color,
+    val icon: ImageVector,
+)
 
 private const val DOCK_AUTO_COLLAPSE_MS = 3_500L

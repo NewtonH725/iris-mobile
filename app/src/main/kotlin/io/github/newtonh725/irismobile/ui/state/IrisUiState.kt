@@ -23,6 +23,7 @@ enum class ActiveDialog {
     GUIDE,
     SHORTCUTS,
     ABOUT,
+    SETTINGS,
     EMPTY_TRASH_CONFIRM,
     REMOVE_TARGET_COPY_CONFIRM,
 }

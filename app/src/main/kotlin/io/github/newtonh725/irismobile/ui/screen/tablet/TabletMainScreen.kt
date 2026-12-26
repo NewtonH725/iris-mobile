@@ -8,12 +8,9 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import io.github.newtonh725.irismobile.ui.adaptive.IrisLayoutProfile
 import io.github.newtonh725.irismobile.ui.canvas.IrisCanvasController
 import io.github.newtonh725.irismobile.ui.components.ExifBottomSheet
@@ -36,6 +33,9 @@ fun BoxScope.TabletMainScreen(
     callbacks: IrisScreenCallbacks,
     canvasController: IrisCanvasController,
     profile: IrisLayoutProfile,
+    dockExpanded: Boolean,
+    onDockExpandedChange: (Boolean) -> Unit,
+    onStarStripOpenChange: (Boolean) -> Unit,
 ) {
     val showTopBar = !state.isFullscreen || state.topBarVisibleInFullscreen
 
@@ -46,6 +46,9 @@ fun BoxScope.TabletMainScreen(
             canvasController = canvasController,
             profile = profile,
             showTabletNavArrows = true,
+            dockExpanded = dockExpanded,
+            onDockExpandedChange = onDockExpandedChange,
+            onStarStripOpenChange = onStarStripOpenChange,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxSize(),
@@ -60,10 +63,8 @@ fun BoxScope.TabletMainScreen(
                 ExifSidebarPane(
                     asset = state.currentAsset,
                     decodedPhoto = state.currentPhoto,
+                    topBarVisible = showTopBar,
                     onClose = { callbacks.onSetShowExifPanel(false) },
-                    modifier = Modifier
-                        .statusBarsPadding()
-                        .padding(top = if (showTopBar) 56.dp else 0.dp),
                 )
             }
         }

@@ -68,4 +68,17 @@ class XmpCodecTest {
         """.trimIndent()
         assertEquals(CullingMetadata(rating = 2, pick = PickFlag.REJECTED), XmpCodec.parse(xml))
     }
+
+    @Test
+    fun unclosedCommentsDoNotCauseReDoSAndOversizedInputIsRejected() {
+        val unclosedBombs = "<!-- ".repeat(50_000)
+        val startNs = System.nanoTime()
+        val res = XmpCodec.parse(unclosedBombs)
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        assertEquals(CullingMetadata(), res)
+        assertTrue(elapsedMs < 1_000L, "XMP parse took too long: ${elapsedMs}ms")
+
+        val oversized = "<rdf:Description xmp:Rating=\"5\"/>" + " ".repeat(2 * 1024 * 1024 + 64)
+        assertEquals(CullingMetadata(), XmpCodec.parse(oversized))
+    }
 }

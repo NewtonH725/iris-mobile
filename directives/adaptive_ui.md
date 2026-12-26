@@ -8,19 +8,24 @@ Definita in `ui/adaptive/IrisLayoutProfile.kt` (Kotlin puro, testata in `IrisLay
 - `PHONE`: `min(widthDp, heightDp) < 600f` (smartphone in portrait/landscape, tablet in split-screen stretto).
 - `TABLET`: `min(widthDp, heightDp) >= 600f` (tablet in portrait/landscape, foldable aperti).
 - `isLandscape`: `widthDp > heightDp`.
-- `useExifSidebar`: `isTablet && widthDp >= 840f` (sidebar EXIF fissa da `320.dp`; altrimenti `ExifBottomSheet`).
-- `showGridSizeSlider`: `useExifSidebar` (slider continuo su tablet espanso; colonne fisse `2..5` o preset nel menu `⋮` su schermi stretti).
+- `useExifSidebar`: `isTablet && widthDp >= 840f` (sidebar EXIF fissa da `320.dp` a tutta altezza con divisore verticale sinistro e clearance superiore animato; altrimenti `ExifBottomSheet` con `sheetMaxWidth = 460.dp`).
+- `showGridSizeSlider`: `isTablet` (slider continuo su tutti i tablet `>= 600dp`; chip colonne `2..5` in menu `⋮` su smartphone).
+- `isPhoneLandscape`: `isPhone && isLandscape` (riduce altezza Filmstrip a `56.dp` per preservare lo spazio foto).
 
 `IrisMainScreen` calcola `IrisLayoutProfile.resolve(maxWidth.value, maxHeight.value)` in un `BoxWithConstraints` radice e lo espone tramite `LocalIrisLayout`, mantenendo `IrisCanvasController` sollevato così che zoom e pan sopravvivano a rotazioni, resize e cambi di postura.
 
 ## Architettura Unificata & Differenze Intenzionali
-- **Top Bar Minimale Unificata (`ui/screen/IrisTopBar.kt`)**: una sola riga sottile traslucida con gradiente scuro (`#121212` `72% -> 0%`):
-  - Sinistra: `Apri cartella`, nome file troncato + contatore (`DSCF1042.RAF · 12 / 340`), badge formato (`RAW+JPG`/`RAW`/`JPG`) e pillola zoom solo quando zoommato.
-  - Destra: slider griglia (solo in Griglia quando `showGridSizeSlider == true`), toggle `Griglia / Singola (G)`, `Filtra`, menu overflow `⋮` (con tutte le azioni secondarie e sottomenu `Azioni batch & Target`).
+- **Design System "Iris Darkroom" (`ui/theme/IrisTheme.kt`, `ui/components/IrisDesignAtoms.kt`)**:
+  - `IrisColors`, `IrisShapes` (`6/10/16/20/28.dp`), `IrisTypography` con `IrisTextStyles.TABULAR_NUMS` (`tnum`) per contatori, zoom ed EXIF.
+  - Componenti atomici unificati: `IrisFormatBadge`, `IrisStatusBadges` (icone vettoriali `Icons.Rounded.Check` verde per Pick, `Close` rosso per Scarta, `CloudDone` ciano `#38BDF8` per Target copiato), `IrisStarRatingBadge` (`★N` compatto su phone) e `Modifier.irisCardOutline` (bordo selezione senza rimpicciolimento card).
+- **Top Bar Minimale Unificata (`ui/screen/IrisTopBar.kt`)**: una sola riga sottile traslucida con gradiente scuro (`#121212` `80% -> 0%`):
+  - Sinistra: `Apri cartella`, nome file (o `folderTitle` in Griglia, con prefisso `relativeParent/` su Tablet) troncato + contatore fisso `tnum` non troncabile (`· 12 / 340`), `IrisFormatBadge`, pillola zoom e badge `Quick` (`>= 44.dp` hit-box).
+  - Destra: slider griglia (in Griglia su tutto `isTablet`), `Annulla` rapido (Tablet se `canUndo`), `EXIF (I)` rapido (Tablet), toggle `Griglia / Singola (G)`, `Filtra` (pillola con etichetta su Tablet, icona su Phone), menu overflow `⋮` snellito + `SettingsDialog`.
 - **Workspace Condiviso (`ui/screen/IrisWorkspace.kt`)**:
   - `IrisPhotoPager` a pieno schermo con **Culling Gesture-First** (Swipe Up = Pick, Swipe Down = Scarta in modalità `Fit`, con badge animato `700 ms`) e `IrisCanvas` (handoff 1:1 orizzontale e ai bordi zoom).
-  - `FloatingCullingDock` unico condiviso (sostituisce le vecchie `PhoneCullingBar` e `ThumbCullingRail` rimosse): pillola compatta di stato a riposo, espansione orizzontale con i 5 controlli vitali (Pick, selettore stelle compatto `0..5`, Scarta, Target, Cestino) + auto-chiusura (`3.5 s`, tap su foto, cambio scatto) e offset animato sopra la Filmstrip.
-  - `IrisFilmstrip` **aperta di default** (`72.dp` su `PHONE`, `104.dp` su `TABLET`) con maniglia integrata (`20.dp` aperta / `22.dp` linguetta chiusa) per aprire/chiudere con swipe o tap.
+  - `FloatingCullingDock` unico condiviso: pillola compatta a riposo, espansione orizzontale con i 5 controlli vitali + striscia stelle `0..5` (auto-compattazione sotto `380.dp`, ancoraggio stabile a destra su Tablet, centratura su Phone espanso) e singolo `WindowInsets.safeDrawing` orizzontale+inferiore.
+  - Micro-pillola EXIF rapida in basso a sinistra in Vista Singola quando il pannello EXIF è chiuso; `IrisFilmstrip` **aperta di default** (`72.dp` Phone, `56.dp` Phone Landscape, `104.dp` Tablet, auto-nascosta su file singolo) con maniglia integrata.
+  - `IrisGridView`: `WindowInsets.safeDrawing` dinamici, **tap singolo** su Phone per aprire subito la Vista Singola (`longPress` per menu culling), selezione + doppio tap su Tablet.
 - **Uniche differenze `PHONE` vs `TABLET`**:
   - Pannello EXIF & Istogramma: sidebar 2-pane da `320.dp` con `useExifSidebar == true` (`>= 840dp`), `ExifBottomSheet` sotto gli `840dp`.
   - Altezza Filmstrip: `72.dp` (`PHONE`) vs `104.dp` (`TABLET`).

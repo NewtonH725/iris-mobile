@@ -1,8 +1,11 @@
 package io.github.newtonh725.irismobile.updater
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
@@ -64,8 +67,82 @@ object GitHubUpdater {
     private const val DOWNLOAD_TIMEOUT_MS = 120_000
     private const val STREAM_BUFFER_BYTES = 64 * 1024
     private const val MAX_NOTES_CHARS = 1_200
+    private const val MAX_REDIRECTS = 5
+    private const val MAX_API_JSON_BYTES = 1 * 1024 * 1024
+    private const val MAX_SHA256_BYTES = 4 * 1024
+    private const val MAX_APK_BYTES = 200L * 1024L * 1024L
+
+    internal val ALLOWED_DOWNLOAD_HOSTS = setOf(
+        "github.com",
+        "api.github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+    )
 
     private val SHA256_HEX_RE = Regex("^[0-9a-fA-F]{64}$")
+
+    fun isAllowedDownloadUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        if (!uri.userInfo.isNullOrEmpty()) return false
+        val host = uri.host?.lowercase() ?: return false
+        return host in ALLOWED_DOWNLOAD_HOSTS
+    }
+
+    private fun openValidatedConnection(
+        initialUrl: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        userAgent: String,
+        acceptHeader: String? = null,
+    ): HttpURLConnection {
+        var currentUrl = initialUrl.trim()
+        for (hop in 0..MAX_REDIRECTS) {
+            if (!isAllowedDownloadUrl(currentUrl)) {
+                error("URL di aggiornamento non consentito: $currentUrl")
+            }
+            val parsedUrl = URL(currentUrl)
+            val conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", userAgent)
+                if (acceptHeader != null) {
+                    setRequestProperty("Accept", acceptHeader)
+                }
+            }
+            val code = conn.responseCode
+            if (code in 301..303 || code == 307 || code == 308) {
+                val location = conn.getHeaderField("Location")?.trim()
+                conn.disconnect()
+                if (location.isNullOrBlank()) {
+                    error("Redirect HTTP $code privo di header Location")
+                }
+                currentUrl = URL(parsedUrl, location).toString()
+                continue
+            }
+            return conn
+        }
+        error("Troppi redirect HTTP durante il download dell'aggiornamento")
+    }
+
+    private fun readBoundedUtf8(input: InputStream, maxBytes: Int): String {
+        val buffer = ByteArray(8 * 1024)
+        val out = ByteArrayOutputStream()
+        var total = 0
+        while (true) {
+            val n = input.read(buffer)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) {
+                error("Risposta di rete troppo grande")
+            }
+            out.write(buffer, 0, n)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
 
     fun expectedApkAssetName(versionName: String): String {
         val clean = versionName.trim().removePrefix("v").removePrefix("V")
@@ -178,14 +255,13 @@ object GitHubUpdater {
 
     suspend fun checkForUpdates(currentVersion: String): UpdateCheckResult = withContext(Dispatchers.IO) {
         runCatching {
-            val url = URL("https://api.github.com/repos/$GITHUB_REPO/releases/latest")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CHECK_TIMEOUT_MS
-                readTimeout = CHECK_TIMEOUT_MS
-                setRequestProperty("User-Agent", "iris-mobile/$currentVersion")
-                setRequestProperty("Accept", "application/vnd.github+json")
-            }
+            val conn = openValidatedConnection(
+                initialUrl = "https://api.github.com/repos/$GITHUB_REPO/releases/latest",
+                connectTimeoutMs = CHECK_TIMEOUT_MS,
+                readTimeoutMs = CHECK_TIMEOUT_MS,
+                userAgent = "iris-mobile/$currentVersion",
+                acceptHeader = "application/vnd.github+json",
+            )
 
             try {
                 val code = conn.responseCode
@@ -196,7 +272,7 @@ object GitHubUpdater {
                     return@withContext UpdateCheckResult.Error("GitHub API ha risposto HTTP $code")
                 }
 
-                val jsonText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val jsonText = conn.inputStream.use { readBoundedUtf8(it, MAX_API_JSON_BYTES) }
                 val json = JSONObject(jsonText)
                 val tagName = json.optString("tag_name", "").trim()
                 if (tagName.isEmpty() || !isRemoteNewer(currentVersion, tagName)) {
@@ -224,6 +300,11 @@ object GitHubUpdater {
                     ?: return@withContext UpdateCheckResult.Error(
                         "Release $tagName incompleta (manca APK o file .sha256)",
                     )
+                if (!isAllowedDownloadUrl(selectedAssets.apkUrl) || !isAllowedDownloadUrl(selectedAssets.checksumUrl)) {
+                    return@withContext UpdateCheckResult.Error(
+                        "URL asset di rilascio non valido o non attendibile",
+                    )
+                }
 
                 val rawNotes = json.optString("body", "").trim()
                 val truncatedNotes = if (rawNotes.length > MAX_NOTES_CHARS) {
@@ -269,19 +350,18 @@ object GitHubUpdater {
             updatesDir.mkdirs()
 
             // 1. Download and validate .sha256 checksum first
-            val shaConn = (URL(release.checksumDownloadUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CHECK_TIMEOUT_MS
-                readTimeout = 15_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "iris-mobile/$currentVersion")
-            }
+            val shaConn = openValidatedConnection(
+                initialUrl = release.checksumDownloadUrl,
+                connectTimeoutMs = CHECK_TIMEOUT_MS,
+                readTimeoutMs = 15_000,
+                userAgent = "iris-mobile/$currentVersion",
+            )
             val shaText = try {
                 val code = shaConn.responseCode
                 if (code !in 200..299) {
                     error("Impossibile scaricare file .sha256 (HTTP $code)")
                 }
-                shaConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                shaConn.inputStream.use { readBoundedUtf8(it, MAX_SHA256_BYTES) }
             } finally {
                 shaConn.disconnect()
             }
@@ -290,13 +370,12 @@ object GitHubUpdater {
                 ?: error("Formato checksum .sha256 non valido")
 
             // 2. Stream APK in 64 KB blocks
-            val apkConn = (URL(release.apkDownloadUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = DOWNLOAD_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "iris-mobile/$currentVersion")
-            }
+            val apkConn = openValidatedConnection(
+                initialUrl = release.apkDownloadUrl,
+                connectTimeoutMs = 10_000,
+                readTimeoutMs = DOWNLOAD_TIMEOUT_MS,
+                userAgent = "iris-mobile/$currentVersion",
+            )
 
             try {
                 val code = apkConn.responseCode
@@ -306,6 +385,9 @@ object GitHubUpdater {
                 val contentLength = apkConn.contentLengthLong.takeIf { it > 0L }
                     ?: release.expectedSizeBytes.takeIf { it > 0L }
                     ?: -1L
+                if (contentLength > MAX_APK_BYTES) {
+                    error("APK di aggiornamento supera il limite massimo consentito")
+                }
 
                 val buf = ByteArray(STREAM_BUFFER_BYTES)
                 var downloaded = 0L
@@ -314,8 +396,11 @@ object GitHubUpdater {
                         while (true) {
                             val n = input.read(buf)
                             if (n <= 0) break
-                            output.write(buf, 0, n)
                             downloaded += n
+                            if (downloaded > MAX_APK_BYTES) {
+                                error("Download APK interrotto: dimensione oltre il limite consentito")
+                            }
+                            output.write(buf, 0, n)
                             if (contentLength > 0L) {
                                 onProgress((downloaded.toFloat() / contentLength.toFloat()).coerceIn(0f, 1f))
                             } else {

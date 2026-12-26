@@ -42,6 +42,7 @@ fun AboutDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(16.dp),
         containerColor = IrisColors.SurfaceCard,
         titleContentColor = IrisColors.TextPrimary,
         textContentColor = IrisColors.TextSecondary,
@@ -109,9 +110,11 @@ fun AboutDialog(
                     textDecoration = TextDecoration.Underline,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable {
                             uriHandler.openUri("https://github.com/NewtonH725/iris-mobile")
-                        },
+                        }
+                        .padding(vertical = 10.dp),
                 )
                 Text(
                     text = "Segnala un problema (GitHub Issues)",
@@ -120,9 +123,11 @@ fun AboutDialog(
                     textDecoration = TextDecoration.Underline,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable {
                             uriHandler.openUri("https://github.com/NewtonH725/iris-mobile/issues")
-                        },
+                        }
+                        .padding(vertical = 10.dp),
                 )
             }
         },

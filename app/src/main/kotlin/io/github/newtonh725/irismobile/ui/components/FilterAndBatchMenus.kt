@@ -1,5 +1,6 @@
 package io.github.newtonh725.irismobile.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,15 +9,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
@@ -25,10 +26,11 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
-import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.MoreVert
@@ -36,6 +38,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -43,7 +47,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,7 +57,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,11 +73,14 @@ import io.github.newtonh725.irismobile.core.model.SortOrder
 import io.github.newtonh725.irismobile.storage.TrashStats
 import io.github.newtonh725.irismobile.ui.dialogs.AboutDialog
 import io.github.newtonh725.irismobile.ui.dialogs.GuideDialog
+import io.github.newtonh725.irismobile.ui.dialogs.SettingsDialog
 import io.github.newtonh725.irismobile.ui.dialogs.ShortcutsDialog
 import io.github.newtonh725.irismobile.ui.state.ActiveDialog
 import io.github.newtonh725.irismobile.ui.state.FilterCounts
+import io.github.newtonh725.irismobile.ui.state.IrisUiState
 import io.github.newtonh725.irismobile.ui.state.ViewMode
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
+import io.github.newtonh725.irismobile.ui.theme.IrisTextStyles
 
 @Composable
 fun FilterMenuButton(
@@ -104,33 +112,40 @@ fun FilterMenuButton(
                 )
             }
         } else {
-            Row(
+            Box(
                 modifier = Modifier
+                    .heightIn(min = 44.dp)
                     .clip(CircleShape)
-                    .background(if (isActive) IrisColors.AccentYellow.copy(alpha = 0.16f) else IrisColors.PillBg)
-                    .border(
-                        1.dp,
-                        if (isActive) IrisColors.AccentYellow else IrisColors.BorderSubtle,
-                        CircleShape,
-                    )
-                    .clickable { expanded = true }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .clickable { expanded = true },
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_funnel_symbolic),
-                    contentDescription = "Filtra foto",
-                    tint = if (isActive) IrisColors.AccentYellow else IrisColors.TextPrimary,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = activeLabel,
-                    color = if (isActive) IrisColors.AccentYellow else IrisColors.TextPrimary,
-                    fontSize = 11.sp,
-                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (isActive) IrisColors.AccentYellow.copy(alpha = 0.16f) else IrisColors.OverlayGlass)
+                        .border(
+                            1.dp,
+                            if (isActive) IrisColors.AccentYellow else IrisColors.BorderSubtle,
+                            CircleShape,
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_funnel_symbolic),
+                        contentDescription = "Filtra foto",
+                        tint = if (isActive) IrisColors.AccentYellow else IrisColors.TextPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = activeLabel,
+                        color = if (isActive) IrisColors.AccentYellow else IrisColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
             }
         }
 
@@ -146,12 +161,14 @@ fun FilterMenuButton(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(label, color = IrisColors.TextPrimary)
                             Spacer(Modifier.width(16.dp))
                             Text(
                                 text = count.toString(),
                                 color = if (mode == filterMode) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                                style = IrisTextStyles.PillNumeric,
                                 fontSize = 12.sp,
                             )
                         }
@@ -182,9 +199,7 @@ fun OverflowMenuButton(
     canUndo: Boolean,
     hasCurrentAsset: Boolean,
     sortOrder: SortOrder,
-    autoHideTopBarFullscreen: Boolean,
     quickCullMode: Boolean,
-    checkUpdatesOnStartup: Boolean,
     selectedTargetDisplay: String,
     hasCustomTarget: Boolean,
     isCurrentBackedUp: Boolean,
@@ -203,16 +218,12 @@ fun OverflowMenuButton(
     onBatchMovePicked: () -> Unit,
     onBatchCopyRating3Plus: () -> Unit,
     onShareRaw: () -> Unit,
-    onEmptyTrash: () -> Unit,
     onUndo: () -> Unit,
     onSortOrderChange: (SortOrder) -> Unit,
-    onSetAutoHideTopBarFullscreen: (Boolean) -> Unit,
     onToggleQuickCullMode: () -> Unit,
-    onSetCheckUpdatesOnStartup: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
     onOpenDialog: (ActiveDialog) -> Unit,
     isPhone: Boolean = false,
-    autoAdvanceOnPick: Boolean = false,
     isFullscreen: Boolean = false,
     filmstripOpen: Boolean = true,
     viewMode: ViewMode = ViewMode.SINGLE,
@@ -220,18 +231,16 @@ fun OverflowMenuButton(
     showExifPanel: Boolean = false,
     showGridSizeSlider: Boolean = false,
     gridThumbSizeDp: Int = 210,
-    onToggleAutoAdvance: () -> Unit = {},
     onToggleFullscreen: () -> Unit = {},
     onToggleFilmstrip: () -> Unit = {},
     onSetPhoneGridColumns: (Int) -> Unit = {},
     onToggleExifPanel: () -> Unit = {},
     onSetGridThumbSize: (Int) -> Unit = {},
-    diskCacheSizeBytes: Long = 0L,
-    onClearCache: () -> Unit = {},
     onRefreshDiskCacheSize: () -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
     var menuPage by remember { mutableStateOf(OverflowMenuPage.MAIN) }
+    val hasHardwareKeyboard = LocalConfiguration.current.keyboard != Configuration.KEYBOARD_NOKEYS
 
     Box {
         IconButton(onClick = {
@@ -312,7 +321,7 @@ fun OverflowMenuButton(
                 )
                 if (isCurrentBackedUp) {
                     DropdownMenuItem(
-                        text = { Text("Rimuovi copia da Target (Shift+Canc)", color = IrisColors.RejectedRed) },
+                        text = { MenuItemLabel("Rimuovi copia da Target", "Shift+Canc", hasHardwareKeyboard, IrisColors.RejectedRed) },
                         leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null, tint = IrisColors.RejectedRed) },
                         onClick = {
                             expanded = false
@@ -331,7 +340,7 @@ fun OverflowMenuButton(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("Copia corrente (Shift+C)", color = IrisColors.TextPrimary) },
+                    text = { MenuItemLabel("Copia corrente", "Shift+C", hasHardwareKeyboard) },
                     leadingIcon = { Icon(Icons.Rounded.FileCopy, null, tint = IrisColors.TextSecondary) },
                     enabled = hasCurrentAsset,
                     onClick = {
@@ -340,7 +349,7 @@ fun OverflowMenuButton(
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("Sposta corrente (Shift+M)", color = IrisColors.TextPrimary) },
+                    text = { MenuItemLabel("Sposta corrente", "Shift+M", hasHardwareKeyboard) },
                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, tint = IrisColors.TextSecondary) },
                     enabled = hasCurrentAsset,
                     onClick = {
@@ -373,24 +382,9 @@ fun OverflowMenuButton(
                 return@DropdownMenu
             }
 
-            if (storageBackendLabel != null) {
+            if (canUndo && isPhone) {
                 DropdownMenuItem(
-                    text = {
-                        Text(
-                            "Backend I/O: $storageBackendLabel",
-                            color = IrisColors.TextSecondary,
-                            fontSize = 11.sp,
-                        )
-                    },
-                    onClick = {},
-                    enabled = false,
-                )
-                HorizontalDivider(color = IrisColors.BorderSubtle)
-            }
-
-            if (canUndo) {
-                DropdownMenuItem(
-                    text = { Text("Annulla (Ctrl+Z)", color = IrisColors.TextPrimary) },
+                    text = { MenuItemLabel("Annulla", "Ctrl+Z", hasHardwareKeyboard) },
                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Undo, null, tint = IrisColors.AccentYellow) },
                     onClick = {
                         expanded = false
@@ -402,16 +396,16 @@ fun OverflowMenuButton(
 
             // Section 1: File, EXIF, Share & Target
             DropdownMenuItem(
-                text = { Text("Ispeziona singolo file…", color = IrisColors.TextPrimary) },
-                leadingIcon = { Icon(Icons.Outlined.ImageSearch, null, tint = IrisColors.TextSecondary) },
+                text = { MenuItemLabel("Ispeziona singolo file…", "Ctrl+Shift+O", hasHardwareKeyboard) },
+                leadingIcon = { Icon(Icons.Rounded.ImageSearch, null, tint = IrisColors.TextSecondary) },
                 onClick = {
                     expanded = false
                     onOpenSinglePhoto()
                 },
             )
-            if (!quickCullMode) {
+            if (isPhone && !quickCullMode) {
                 DropdownMenuItem(
-                    text = { Text("EXIF & Istogramma (I)", color = IrisColors.TextPrimary) },
+                    text = { MenuItemLabel("EXIF & Istogramma", "I", hasHardwareKeyboard) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Info,
@@ -437,20 +431,6 @@ fun OverflowMenuButton(
                 onClick = {
                     expanded = false
                     onShareRaw()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Auto-Advance dopo Pick (Shift+A)", color = IrisColors.TextPrimary) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (autoAdvanceOnPick) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = null,
-                        tint = if (autoAdvanceOnPick) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                    )
-                },
-                onClick = {
-                    expanded = false
-                    onToggleAutoAdvance()
                 },
             )
             DropdownMenuItem(
@@ -481,9 +461,9 @@ fun OverflowMenuButton(
 
             HorizontalDivider(color = IrisColors.BorderSubtle)
 
-            // Section 2: View modes, Filmstrip, Grid size/columns, Sort
+            // Section 2: View & Sort
             DropdownMenuItem(
-                text = { Text("Modalità Quick Cull (Q)", color = IrisColors.TextPrimary) },
+                text = { MenuItemLabel("Modalità Quick Cull", "Q", hasHardwareKeyboard) },
                 leadingIcon = {
                     Icon(
                         imageVector = if (quickCullMode) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
@@ -498,13 +478,18 @@ fun OverflowMenuButton(
             )
             if (viewMode == ViewMode.SINGLE && !quickCullMode) {
                 DropdownMenuItem(
-                    text = { Text("Mostra/Nascondi Filmstrip (B)", color = IrisColors.TextPrimary) },
+                    text = { MenuItemLabel("Mostra Filmstrip", "B", hasHardwareKeyboard) },
                     leadingIcon = {
                         Icon(
-                            imageVector = if (filmstripOpen) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                            imageVector = Icons.Rounded.ViewCarousel,
                             contentDescription = null,
                             tint = if (filmstripOpen) IrisColors.AccentYellow else IrisColors.TextSecondary,
                         )
+                    },
+                    trailingIcon = {
+                        if (filmstripOpen) {
+                            Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
+                        }
                     },
                     onClick = {
                         expanded = false
@@ -512,21 +497,65 @@ fun OverflowMenuButton(
                     },
                 )
             }
+            DropdownMenuItem(
+                text = { MenuItemLabel("Schermo intero", "F11", hasHardwareKeyboard) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Fullscreen,
+                        contentDescription = null,
+                        tint = if (isFullscreen) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                    )
+                },
+                trailingIcon = {
+                    if (isFullscreen) {
+                        Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
+                    }
+                },
+                onClick = {
+                    expanded = false
+                    onToggleFullscreen()
+                },
+            )
+
             if (viewMode == ViewMode.GRID && !showGridSizeSlider) {
                 if (isPhone) {
-                    for (cols in 2..5) {
-                        DropdownMenuItem(
-                            text = { Text("Colonne griglia: $cols", color = IrisColors.TextPrimary) },
-                            trailingIcon = {
-                                if (phoneGridColumns == cols) {
-                                    Icon(Icons.Rounded.Check, null, tint = IrisColors.AccentYellow)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Colonne", color = IrisColors.TextSecondary, fontSize = 12.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (cols in 2..5) {
+                                val active = phoneGridColumns == cols
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 34.dp, minHeight = 32.dp)
+                                        .clip(CircleShape)
+                                        .background(if (active) IrisColors.AccentYellow else IrisColors.SurfaceControl)
+                                        .border(
+                                            1.dp,
+                                            if (active) IrisColors.AccentYellow else IrisColors.BorderSubtle,
+                                            CircleShape,
+                                        )
+                                        .clickable {
+                                            expanded = false
+                                            onSetPhoneGridColumns(cols)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = cols.toString(),
+                                        color = if (active) IrisColors.OnAccent else IrisColors.TextPrimary,
+                                        style = IrisTextStyles.PillNumeric,
+                                        fontSize = 12.sp,
+                                    )
                                 }
-                            },
-                            onClick = {
-                                expanded = false
-                                onSetPhoneGridColumns(cols)
-                            },
-                        )
+                            }
+                        }
                     }
                 } else {
                     for ((label, sizeDp) in listOf(
@@ -548,8 +577,8 @@ fun OverflowMenuButton(
                         )
                     }
                 }
-                HorizontalDivider(color = IrisColors.BorderSubtle)
             }
+
             DropdownMenuItem(
                 text = { Text("Ordina per nome naturale", color = IrisColors.TextPrimary) },
                 trailingIcon = {
@@ -577,82 +606,29 @@ fun OverflowMenuButton(
 
             HorizontalDivider(color = IrisColors.BorderSubtle)
 
-            // Section 3: Maintenance & Display
-            DropdownMenuItem(
-                text = { Text("Svuota cestino (.iris_trash)", color = IrisColors.RejectedRed) },
-                leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = IrisColors.RejectedRed) },
-                onClick = {
-                    expanded = false
-                    onEmptyTrash()
-                },
-            )
+            // Section 3: Settings & Help
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text("Pulisci cache", color = IrisColors.TextPrimary)
-                        if (diskCacheSizeBytes > 0L) {
+                        Text("Impostazioni & Manutenzione…", color = IrisColors.TextPrimary)
+                        if (storageBackendLabel != null) {
                             Text(
-                                text = "Anteprime cartelle · ${formatDiskCacheSize(diskCacheSizeBytes)}",
+                                text = "I/O: $storageBackendLabel · Cache & Cestino",
                                 color = IrisColors.TextSecondary,
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 11.sp,
                             )
                         }
                     }
                 },
-                leadingIcon = { Icon(Icons.Outlined.CleaningServices, null, tint = IrisColors.TextSecondary) },
+                leadingIcon = { Icon(Icons.Rounded.Tune, null, tint = IrisColors.AccentYellow) },
                 onClick = {
                     expanded = false
-                    onClearCache()
+                    onRefreshDiskCacheSize()
+                    onOpenDialog(ActiveDialog.SETTINGS)
                 },
             )
             DropdownMenuItem(
-                text = { Text("Schermo intero (F11)", color = IrisColors.TextPrimary) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (isFullscreen) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = null,
-                        tint = if (isFullscreen) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                    )
-                },
-                onClick = {
-                    expanded = false
-                    onToggleFullscreen()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Nascondi barra superiore in Fullscreen", color = IrisColors.TextPrimary) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (autoHideTopBarFullscreen) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = null,
-                        tint = if (autoHideTopBarFullscreen) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                    )
-                },
-                onClick = {
-                    expanded = false
-                    onSetAutoHideTopBarFullscreen(!autoHideTopBarFullscreen)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Controlla aggiornamenti all'avvio", color = IrisColors.TextPrimary) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (checkUpdatesOnStartup) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = null,
-                        tint = if (checkUpdatesOnStartup) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                    )
-                },
-                onClick = {
-                    expanded = false
-                    onSetCheckUpdatesOnStartup(!checkUpdatesOnStartup)
-                },
-            )
-
-            HorizontalDivider(color = IrisColors.BorderSubtle)
-
-            // Section 4: Help & Info
-            DropdownMenuItem(
-                text = { Text("Guida", color = IrisColors.TextPrimary) },
+                text = { MenuItemLabel("Guida", "F1", hasHardwareKeyboard) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.HelpOutline, null, tint = IrisColors.TextSecondary) },
                 onClick = {
                     expanded = false
@@ -660,7 +636,7 @@ fun OverflowMenuButton(
                 },
             )
             DropdownMenuItem(
-                text = { Text("Scorciatoie", color = IrisColors.TextPrimary) },
+                text = { MenuItemLabel("Scorciatoie & Gesti", "?", hasHardwareKeyboard) },
                 leadingIcon = { Icon(Icons.Rounded.Keyboard, null, tint = IrisColors.TextSecondary) },
                 onClick = {
                     expanded = false
@@ -688,15 +664,61 @@ fun OverflowMenuButton(
 }
 
 @Composable
+private fun MenuItemLabel(
+    label: String,
+    shortcut: String,
+    showShortcut: Boolean,
+    color: androidx.compose.ui.graphics.Color = IrisColors.TextPrimary,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = color,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (showShortcut) {
+            Spacer(Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(IrisColors.SurfaceControl)
+                    .border(1.dp, IrisColors.BorderSubtle, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = shortcut,
+                    color = IrisColors.TextSecondary,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun IrisDialogs(
-    activeDialog: ActiveDialog,
-    trashStats: TrashStats,
-    pendingRemovalAsset: PhotoAsset?,
-    pendingRemovalRefs: List<FileRef>,
+    state: IrisUiState,
     onDismiss: () -> Unit,
     onConfirmEmptyTrash: () -> Unit,
     onConfirmRemoveTargetCopy: () -> Unit,
+    onToggleAutoAdvance: () -> Unit,
+    onToggleCopyIncludeJpg: () -> Unit,
+    onSetAutoHideTopBarFullscreen: (Boolean) -> Unit,
+    onSetCheckUpdatesOnStartup: (Boolean) -> Unit,
+    onClearCache: () -> Unit,
+    onEmptyTrash: () -> Unit,
 ) {
+    val activeDialog = state.activeDialog
+    val trashStats: TrashStats = state.trashStats
+    val pendingRemovalAsset: PhotoAsset? = state.pendingRemovalAsset
+    val pendingRemovalRefs: List<FileRef> = state.pendingRemovalRefs
+
     when (activeDialog) {
         ActiveDialog.NONE -> Unit
 
@@ -704,6 +726,7 @@ fun IrisDialogs(
             val sizeText = ExifSanitizer.formatFileSize(trashStats.totalBytes)
             AlertDialog(
                 onDismissRequest = onDismiss,
+                shape = RoundedCornerShape(16.dp),
                 containerColor = IrisColors.SurfaceCard,
                 titleContentColor = IrisColors.TextPrimary,
                 textContentColor = IrisColors.TextSecondary,
@@ -738,6 +761,7 @@ fun IrisDialogs(
             val fileListText = pendingRemovalRefs.joinToString("\n") { "• ${it.name}" }
             AlertDialog(
                 onDismissRequest = onDismiss,
+                shape = RoundedCornerShape(16.dp),
                 containerColor = IrisColors.SurfaceCard,
                 titleContentColor = IrisColors.TextPrimary,
                 textContentColor = IrisColors.TextSecondary,
@@ -783,18 +807,24 @@ fun IrisDialogs(
             )
         }
 
+        ActiveDialog.SETTINGS -> SettingsDialog(
+            storageBackendLabel = state.storageBackendLabel,
+            autoAdvanceOnPick = state.autoAdvanceOnPick,
+            copyIncludeJpg = state.copyIncludeJpg,
+            autoHideTopBarFullscreen = state.autoHideTopBarFullscreen,
+            checkUpdatesOnStartup = state.checkUpdatesOnStartup,
+            diskCacheSizeBytes = state.diskCacheSizeBytes,
+            onToggleAutoAdvance = onToggleAutoAdvance,
+            onToggleCopyIncludeJpg = onToggleCopyIncludeJpg,
+            onSetAutoHideTopBarFullscreen = onSetAutoHideTopBarFullscreen,
+            onSetCheckUpdatesOnStartup = onSetCheckUpdatesOnStartup,
+            onClearCache = onClearCache,
+            onEmptyTrash = onEmptyTrash,
+            onDismiss = onDismiss,
+        )
+
         ActiveDialog.GUIDE -> GuideDialog(onDismiss = onDismiss)
         ActiveDialog.SHORTCUTS -> ShortcutsDialog(onDismiss = onDismiss)
         ActiveDialog.ABOUT -> AboutDialog(onDismiss = onDismiss)
-    }
-}
-
-private fun formatDiskCacheSize(bytes: Long): String {
-    if (bytes <= 0L) return "0 MB"
-    val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 100.0) {
-        "${mb.toInt()} MB"
-    } else {
-        String.format(java.util.Locale.US, "%.1f MB", mb)
     }
 }

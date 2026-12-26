@@ -14,7 +14,8 @@ public object XmpCodec {
     public const val NS_XMP: String = "http://ns.adobe.com/xap/1.0/"
     public const val NS_DIGIKAM: String = "http://www.digikam.org/ns/1.0/"
 
-    private val XML_COMMENT_REGEX = Regex("""<!--[\s\S]*?-->""")
+    private const val MAX_XMP_CHARS = 2 * 1024 * 1024
+
     private val RATING_ELEMENT_REGEX = Regex("""<xmp:Rating(?:\s[^>]*)?>([^<]*)</xmp:Rating>""")
     private val RATING_SELF_CLOSING_REGEX = Regex("""<xmp:Rating\s*/>""")
     private val RATING_ATTR_REGEX = Regex("""\bxmp:Rating\s*=\s*(?:"([^"]*)"|'([^']*)')""")
@@ -24,8 +25,8 @@ public object XmpCodec {
     private val PICK_ATTR_REGEX = Regex("""\bdigiKam:PickLabel\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
     public fun parse(xml: String): CullingMetadata = runCatching {
-        if (xml.isBlank()) return@runCatching CullingMetadata()
-        val stripped = XML_COMMENT_REGEX.replace(xml, "")
+        if (xml.isBlank() || xml.length > MAX_XMP_CHARS) return@runCatching CullingMetadata()
+        val stripped = stripXmlComments(xml)
 
         val ratingRaw = extractTagOrAttr(stripped, RATING_ELEMENT_REGEX, RATING_ATTR_REGEX)
         val rating = ratingRaw?.trim()?.toIntOrNull()?.coerceIn(0, 5) ?: 0
@@ -64,6 +65,28 @@ public object XmpCodec {
         )
 
         return updated
+    }
+
+    private fun stripXmlComments(xml: String): String {
+        val firstStart = xml.indexOf("<!--")
+        if (firstStart < 0) return xml
+        val sb = StringBuilder(xml.length)
+        var cursor = 0
+        var start = firstStart
+        while (start >= 0) {
+            sb.append(xml, cursor, start)
+            val end = xml.indexOf("-->", start + 4)
+            if (end < 0) {
+                sb.append(xml, start, xml.length)
+                return sb.toString()
+            }
+            cursor = end + 3
+            start = xml.indexOf("<!--", cursor)
+        }
+        if (cursor < xml.length) {
+            sb.append(xml, cursor, xml.length)
+        }
+        return sb.toString()
     }
 
     private fun extractTagOrAttr(

@@ -21,8 +21,9 @@ data class IrisLayoutProfile(
     val isPhone: Boolean get() = formFactor == IrisFormFactor.PHONE
     val isTablet: Boolean get() = formFactor == IrisFormFactor.TABLET
     val isLandscape: Boolean get() = widthDp > heightDp
+    val isPhoneLandscape: Boolean get() = isPhone && isLandscape
     val useExifSidebar: Boolean get() = isTablet && widthDp >= EXPANDED_WIDTH_DP
-    val showGridSizeSlider: Boolean get() = useExifSidebar
+    val showGridSizeSlider: Boolean get() = isTablet
 
     companion object {
         const val PHONE_MAX_SMALLEST_WIDTH_DP = 600f

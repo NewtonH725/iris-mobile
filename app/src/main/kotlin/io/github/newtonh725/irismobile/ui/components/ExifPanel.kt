@@ -1,7 +1,7 @@
 package io.github.newtonh725.irismobile.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,9 +29,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,61 +40,85 @@ import io.github.newtonh725.irismobile.core.exif.ExifSanitizer
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.decoder.DecodedPhoto
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
-import io.github.newtonh725.irismobile.ui.theme.badgeColors
-import io.github.newtonh725.irismobile.ui.theme.badgeLabel
+import io.github.newtonh725.irismobile.ui.theme.IrisTextStyles
 
 /**
  * Right-hand fixed 320.dp inspector pane for tablets (`Expanded` width).
+ * Occupies full window height with a single left vertical divider and animated top clearance
+ * below `IrisTopBar` so there is never a dark step or 4-sided box border.
  */
 @Composable
 fun ExifSidebarPane(
     asset: PhotoAsset?,
     decodedPhoto: DecodedPhoto?,
+    topBarVisible: Boolean,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    val topClearance by animateDpAsState(
+        targetValue = if (topBarVisible) 56.dp else 8.dp,
+        label = "exifSidebarTopClearance",
+    )
+
+    Row(
         modifier = modifier
             .width(320.dp)
             .fillMaxHeight()
-            .background(IrisColors.GuideSidebarBg)
-            .border(width = 1.dp, color = IrisColors.BorderSubtle)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .background(IrisColors.SurfacePanel),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "Informazioni & Istogramma",
-                color = IrisColors.TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            IconButton(onClick = onClose, modifier = Modifier.size(28.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Chiudi pannello EXIF",
-                    tint = IrisColors.TextSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        ExifInspectorContent(
-            asset = asset,
-            decodedPhoto = decodedPhoto,
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(IrisColors.BorderSubtle),
         )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .statusBarsPadding()
+                .padding(top = topClearance)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Informazioni & Istogramma",
+                    color = IrisColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Chiudi pannello EXIF",
+                        tint = IrisColors.TextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            ExifInspectorContent(
+                asset = asset,
+                decodedPhoto = decodedPhoto,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp),
+            )
+        }
     }
 }
 
 /**
  * Dark modal bottom sheet inspector for phones and narrow windows.
+ * Bounded to `460.dp` width so phone landscape and medium tablets stay legible.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,7 +131,9 @@ fun ExifBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = IrisColors.GuideSidebarBg,
+        sheetMaxWidth = 460.dp,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = IrisColors.SurfacePanel,
         contentColor = IrisColors.TextPrimary,
     ) {
         ExifInspectorContent(
@@ -175,29 +203,18 @@ private fun ExifInspectorContent(
                         Text(
                             text = asset?.rawRef?.name ?: asset?.jpgRef?.name ?: asset?.stem ?: "—",
                             color = IrisColors.TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
+                            style = IrisTextStyles.ExifValue,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (asset != null) {
-                            val (fg, bg) = asset.kind.badgeColors()
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(bg)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = asset.kind.badgeLabel(),
-                                    color = fg,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
+                            IrisFormatBadge(kind = asset.kind, compact = false)
                         }
                     }
+                }
+                if (asset != null && asset.relativeParent.isNotBlank()) {
+                    ExifRow("Sottocartella", asset.relativeParent)
                 }
                 ExifRow("Profilo colore", exif?.colorProfile ?: "—")
                 ExifRow(
@@ -246,8 +263,7 @@ private fun ExifRow(label: String, value: String) {
         Text(
             text = value,
             color = IrisColors.TextPrimary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            style = IrisTextStyles.ExifValue,
         )
     }
 }

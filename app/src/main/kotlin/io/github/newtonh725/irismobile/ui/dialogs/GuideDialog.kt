@@ -77,18 +77,18 @@ private val GUIDE_SECTIONS = listOf(
         badges = listOf("→ / ←", "Swipe 1:1", "G Griglia", "Handle Filmstrip", "B Filmstrip"),
         callouts = listOf(
             GuideCallout(1, "Scansione Ricorsiva & Esclusione Target", "Quando apri una cartella esplora automaticamente le sottocartelle (escludendo cartelle nascoste e la cartella Target attiva) e accoppia RAW+JPG+XMP per directory."),
-            GuideCallout(2, "Vista Singola & Griglia", "Scorri lateralmente 1:1 tra gli scatti, usa G o l'icona griglia per passare alla Griglia adattiva. Tieni premuta una miniatura in Griglia per il menu culling rapido."),
-            GuideCallout(3, "Filmstrip Aperta di Default con Handle", "La Filmstrip parte aperta in basso (72 dp su smartphone, 104 dp su tablet). Trascina verso il basso la maniglia (o premi B) per chiuderla lasciando una linguetta discreta; tocca o trascina su per riaprirla."),
+            GuideCallout(2, "Vista Singola & Griglia", "Scorri lateralmente 1:1 tra gli scatti, usa G o l'icona griglia per passare alla Griglia adattiva. Su smartphone un tap apre subito lo scatto; tieni premuta una miniatura per il menu culling rapido."),
+            GuideCallout(3, "Filmstrip Aperta di Default con Handle", "La Filmstrip parte aperta in basso (72 dp su smartphone, 56 dp in landscape, 104 dp su tablet). Trascina verso il basso la maniglia (o premi B) per chiuderla lasciando una linguetta discreta; tocca o trascina su per riaprirla."),
         ),
     ),
     GuideSection(
         title = "Zoom, Pan & Fuoco 100%",
-        summary = "Verifica la nitidezza reale al pixel con scala fisica 1:1 calibrata sullo schermo del tablet e rendering nitido senza sfocature oltre il 200%.",
-        badges = listOf("Hold 160ms", "Doppio Tap", "Pinch Snap", "Z", "Slider Logaritmico"),
+        summary = "Verifica la nitidezza reale al pixel con scala fisica 1:1 calibrata sullo schermo e rendering nitido senza sfocature oltre il 200%.",
+        badges = listOf("Hold 160ms", "Doppio Tap", "Pinch Snap", "Z", "Pillola Zoom TopBar"),
         callouts = listOf(
             GuideCallout(1, "Lente 100% Press-and-Hold", "Tieni premuto per 160 ms in modalità Fit: entra istantaneamente al 100% sotto al dito, trascina per ispezionare il fuoco e rilascia per tornare a Fit."),
             GuideCallout(2, "Doppio Tap & Tasto Z", "Alterna Fit ↔ 100% ancorato al punto toccato (o al cursore di stilo/mouse con Z)."),
-            GuideCallout(3, "Pinch & Barra Logaritmica", "Pinch con snap magnetico a 100% (±4%) e Fit (±5%), più slider logaritmico e bottoni ±1.25x."),
+            GuideCallout(3, "Pinch Magnetico & Pillola Zoom", "Pinch con snap magnetico a 100% (±4%) e Fit (±5%), più pillola zoom interattiva nella barra superiore quando sei zoommato."),
         ),
     ),
     GuideSection(
@@ -619,31 +619,50 @@ private fun GuideSectionDiagram(sectionIndex: Int) {
                     drawPath(histPath, color = IrisColors.HistLuma, style = Stroke(width = 2.5f))
                 }
                 else -> {
-                    // Left & right ergonomic thumb rails around canvas
+                    // Gesture-First vertical swipes + Floating Expandable Culling Dock + 0..5 star strip
                     drawRoundRect(
                         color = Color(0xFF222228),
-                        topLeft = Offset(w * 0.18f, h * 0.12f),
-                        size = Size(w * 0.64f, h * 0.76f),
+                        topLeft = Offset(w * 0.14f, h * 0.10f),
+                        size = Size(w * 0.72f, h * 0.62f),
                         cornerRadius = CornerRadius(10f, 10f),
                     )
-                    for (i in 0..2) {
-                        drawCircle(
-                            color = when (i) {
-                                0 -> IrisColors.PickedGreen
-                                1 -> IrisColors.RejectedRed
-                                else -> IrisColors.TextSecondary
-                            },
-                            radius = 12f,
-                            center = Offset(w * 0.10f, h * (0.25f + i * 0.25f)),
-                        )
-                    }
-                    for (i in 0..1) {
-                        drawCircle(
-                            color = if (i == 0) IrisColors.AccentYellow else IrisColors.TextPrimary,
-                            radius = 12f,
-                            center = Offset(w * 0.90f, h * (0.35f + i * 0.30f)),
-                        )
-                    }
+                    // Upward Pick arrow & Downward Reject arrow
+                    drawCircle(
+                        color = IrisColors.PickedGreen.copy(alpha = 0.25f),
+                        radius = 16f,
+                        center = Offset(w * 0.34f, h * 0.36f),
+                    )
+                    drawCircle(
+                        color = IrisColors.PickedGreen,
+                        radius = 16f,
+                        center = Offset(w * 0.34f, h * 0.36f),
+                        style = Stroke(width = 2.5f),
+                    )
+                    drawCircle(
+                        color = IrisColors.RejectedRed.copy(alpha = 0.25f),
+                        radius = 16f,
+                        center = Offset(w * 0.66f, h * 0.46f),
+                    )
+                    drawCircle(
+                        color = IrisColors.RejectedRed,
+                        radius = 16f,
+                        center = Offset(w * 0.66f, h * 0.46f),
+                        style = Stroke(width = 2.5f),
+                    )
+                    // Floating dock capsule at bottom
+                    drawRoundRect(
+                        color = IrisColors.SurfaceControl,
+                        topLeft = Offset(w * 0.24f, h * 0.78f),
+                        size = Size(w * 0.52f, h * 0.18f),
+                        cornerRadius = CornerRadius(18f, 18f),
+                    )
+                    drawRoundRect(
+                        color = IrisColors.AccentYellow,
+                        topLeft = Offset(w * 0.24f, h * 0.78f),
+                        size = Size(w * 0.52f, h * 0.18f),
+                        cornerRadius = CornerRadius(18f, 18f),
+                        style = Stroke(width = 2f),
+                    )
                 }
             }
         }

@@ -3,16 +3,11 @@
     <external-path
         name="external_storage"
         path="." />
+    <!-- Required for sharing RAW files on removable SD / USB-C storage mounts under /storage/ -->
     <root-path
         name="root_storage"
         path="storage/" />
     <cache-path
         name="apk_updates"
         path="updates/" />
-    <cache-path
-        name="cache_files"
-        path="." />
-    <files-path
-        name="app_files"
-        path="." />
 </paths>

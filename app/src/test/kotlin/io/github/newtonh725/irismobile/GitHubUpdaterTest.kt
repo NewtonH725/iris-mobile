@@ -92,4 +92,19 @@ class GitHubUpdaterTest {
         )
         assertNull(GitHubUpdater.selectReleaseAssets(missingSha, "1.0.2"))
     }
+
+    @Test
+    fun isAllowedDownloadUrlAcceptsOnlyOfficialGitHubHttpsHosts() {
+        assertTrue(GitHubUpdater.isAllowedDownloadUrl("https://api.github.com/repos/NewtonH725/iris-mobile/releases/latest"))
+        assertTrue(GitHubUpdater.isAllowedDownloadUrl("https://github.com/NewtonH725/iris-mobile/releases/download/v1.5.0/iris-mobile-1.5.0-release.apk"))
+        assertTrue(GitHubUpdater.isAllowedDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset-2e65be/123"))
+        assertTrue(GitHubUpdater.isAllowedDownloadUrl("https://release-assets.githubusercontent.com/asset"))
+
+        assertFalse(GitHubUpdater.isAllowedDownloadUrl("http://github.com/NewtonH725/iris-mobile"))
+        assertFalse(GitHubUpdater.isAllowedDownloadUrl("https://github.com.evil.com/payload.apk"))
+        assertFalse(GitHubUpdater.isAllowedDownloadUrl("https://evil.com/payload.apk"))
+        assertFalse(GitHubUpdater.isAllowedDownloadUrl("https://github.com@evil.com/payload.apk"))
+        assertFalse(GitHubUpdater.isAllowedDownloadUrl("file:///sdcard/payload.apk"))
+        assertFalse(GitHubUpdater.isAllowedDownloadUrl(""))
+    }
 }

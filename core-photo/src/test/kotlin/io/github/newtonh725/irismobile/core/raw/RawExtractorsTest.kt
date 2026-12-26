@@ -7,6 +7,7 @@ import io.github.newtonh725.irismobile.core.model.AssetKind
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.PreviewTier
 import java.io.ByteArrayOutputStream
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -317,6 +318,32 @@ class RawExtractorsTest {
         )
         assertTrue(fullResult.isSuccess)
         assertEquals(1920, fullResult.getOrThrow().width)
+    }
+
+    @Test
+    fun rawAndJpegParsersNeverThrowOnSeededFuzzInputs() {
+        val rng = Random(0x51A7_F00D)
+        val magicPrefixes = listOf(
+            byteArrayOf('I'.code.toByte(), 'I'.code.toByte(), 42, 0),
+            byteArrayOf('M'.code.toByte(), 'M'.code.toByte(), 0, 42),
+            "FUJIFILMCCD-RAW ".encodeToByteArray(),
+            "\u0000\u0000\u0000\u0018ftypcrx ".encodeToByteArray(),
+            byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE2.toByte()),
+            ByteArray(0),
+        )
+        for (i in 0 until 200) {
+            val size = rng.nextInt(0, 4096)
+            val data = rng.nextBytes(size)
+            val prefix = magicPrefixes[i % magicPrefixes.size]
+            if (prefix.isNotEmpty() && data.size >= prefix.size) {
+                prefix.copyInto(data, destinationOffset = 0)
+            }
+            Cr3PreviewExtractor.extract(ByteArrayRandomAccessSource(data))
+            TiffPreviewExtractor.extract(ByteArrayRandomAccessSource(data))
+            RafFastPath.extract(ByteArrayRandomAccessSource(data))
+            JpegHeaderInspector.inspectDimensions(data)
+            JpegHeaderInspector.inspectColorProfile(data)
+        }
     }
 
     private fun writeIfdEntryLE(buf: ByteArray, off: Int, tag: Int, type: Int, count: Long, valOrOff: Long) {

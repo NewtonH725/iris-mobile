@@ -13,10 +13,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,8 +43,6 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -51,26 +55,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
-import io.github.newtonh725.irismobile.core.culling.TargetSyncState
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.decoder.AndroidImageDecoder
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
-import io.github.newtonh725.irismobile.ui.theme.badgeColors
-import io.github.newtonh725.irismobile.ui.theme.badgeLabel
+import io.github.newtonh725.irismobile.ui.theme.IrisTextStyles
+import kotlinx.coroutines.delay
 
 private const val THUMB_DECODE_EDGE = AndroidImageDecoder.SHARED_THUMB_DECODE_EDGE
 private const val FLING_DEBOUNCE_MS = 80L
@@ -81,7 +83,7 @@ fun IrisGridView(
     targetSyncByAssetId: Map<Long, TargetAssetStatus>,
     selectedIndex: Int,
     thumbSizeDp: Int,
-    contentTopPaddingDp: Int,
+    showTopBar: Boolean,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
     loadDiskCachedThumbnail: suspend (PhotoAsset, Int) -> Bitmap? = { _, _ -> null },
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
@@ -101,6 +103,8 @@ fun IrisGridView(
     onTrashAsset: ((Long) -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
+    val layoutDirection = LocalLayoutDirection.current
+    val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
 
     LaunchedEffect(selectedIndex, assets.size, assets.firstOrNull()?.id) {
         if (selectedIndex in assets.indices) {
@@ -125,9 +129,15 @@ fun IrisGridView(
         return
     }
 
-    val spacing = if (compact) 4.dp else 10.dp
-    val horizontalPad = if (compact) 4.dp else 12.dp
+    val spacing = if (compact) 6.dp else 10.dp
+    val horizontalPad = if (compact) 6.dp else 12.dp
     val hideFilename = compact && (fixedColumns ?: 0) >= 4
+    val ultraCompactRating = compact && (fixedColumns ?: 3) >= 4
+
+    val topPadding = safeInsets.calculateTopPadding() + if (showTopBar) 56.dp else 12.dp
+    val bottomPadding = safeInsets.calculateBottomPadding() + if (compact) 16.dp else 24.dp
+    val startPadding = safeInsets.calculateStartPadding(layoutDirection) + horizontalPad
+    val endPadding = safeInsets.calculateEndPadding(layoutDirection) + horizontalPad
 
     LazyVerticalGrid(
         columns = if (fixedColumns != null) {
@@ -137,10 +147,10 @@ fun IrisGridView(
         },
         state = gridState,
         contentPadding = PaddingValues(
-            start = horizontalPad,
-            end = horizontalPad,
-            top = contentTopPaddingDp.dp,
-            bottom = if (compact) 12.dp else 24.dp,
+            start = startPadding,
+            end = endPadding,
+            top = topPadding,
+            bottom = bottomPadding,
         ),
         verticalArrangement = Arrangement.spacedBy(spacing),
         horizontalArrangement = Arrangement.spacedBy(spacing),
@@ -157,13 +167,21 @@ fun IrisGridView(
                 selected = (index == selectedIndex),
                 compact = compact,
                 hideFilename = hideFilename,
+                ultraCompactRating = ultraCompactRating,
                 cacheGeneration = cacheGeneration,
                 isScrollInProgress = { gridState.isScrollInProgress },
                 getCachedThumbnail = getCachedThumbnail,
                 loadDiskCachedThumbnail = loadDiskCachedThumbnail,
                 loadThumbnail = loadThumbnail,
-                onClick = { onSelectIndex(index) },
-                onDoubleClick = { onOpenSingle(index) },
+                onClick = {
+                    if (compact) {
+                        onOpenSingle(index)
+                    } else {
+                        onSelectIndex(index)
+                    }
+                },
+                onDoubleClick = if (compact) null else ({ onOpenSingle(index) }),
+                onOpenSingle = { onOpenSingle(index) },
                 onBadgeRemoveTargetClick = { onRequestRemoveFromTarget(asset.id) },
                 onTogglePick = onTogglePickForAsset?.let { cb -> { flag -> onSelectIndex(index); cb(asset.id, flag) } },
                 onClearPick = onClearPickForAsset?.let { cb -> { onSelectIndex(index); cb(asset.id) } },
@@ -172,6 +190,7 @@ fun IrisGridView(
                 onMoveToSelected = onMoveAssetToSelected?.let { cb -> { onSelectIndex(index); cb(asset.id) } },
                 onShare = onShareAsset?.let { cb -> { onSelectIndex(index); cb(asset.id) } },
                 onTrash = onTrashAsset?.let { cb -> { onSelectIndex(index); cb(asset.id) } },
+                onSelectForContext = { onSelectIndex(index) },
             )
         }
     }
@@ -185,13 +204,16 @@ private fun IrisGridCard(
     selected: Boolean,
     compact: Boolean,
     hideFilename: Boolean,
+    ultraCompactRating: Boolean,
     cacheGeneration: Long,
     isScrollInProgress: () -> Boolean,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
     loadDiskCachedThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     onClick: () -> Unit,
-    onDoubleClick: () -> Unit,
+    onDoubleClick: (() -> Unit)?,
+    onOpenSingle: () -> Unit,
+    onSelectForContext: () -> Unit,
     onBadgeRemoveTargetClick: () -> Unit,
     onTogglePick: ((PickFlag) -> Unit)?,
     onClearPick: (() -> Unit)?,
@@ -230,27 +252,24 @@ private fun IrisGridCard(
         asset.culling.pick == PickFlag.PICKED || targetStatus.isBackedUp -> IrisColors.PickedGreen
         else -> IrisColors.BorderSubtle
     }
-    val cardRadius = if (compact) 6.dp else 10.dp
-    val outerRadius = if (compact) 8.dp else 12.dp
-    val outerModifier = if (selected) {
-        Modifier
-            .border(2.dp, IrisColors.AccentYellow, RoundedCornerShape(outerRadius))
-            .padding(2.dp)
-    } else {
-        Modifier
-    }
+    val cardRadius = if (compact) 8.dp else 10.dp
 
-    Box(modifier = outerModifier) {
+    Box {
         Column(
             modifier = Modifier
                 .clip(RoundedCornerShape(cardRadius))
                 .background(IrisColors.SurfaceCard)
-                .border(if (compact) 1.5.dp else 2.dp, statusBorderColor, RoundedCornerShape(cardRadius))
+                .irisCardOutline(
+                    selected = selected,
+                    statusColor = statusBorderColor,
+                    cornerRadius = cardRadius,
+                    statusWidth = if (compact) 1.5.dp else 2.dp,
+                )
                 .combinedClickable(
                     onClick = onClick,
                     onDoubleClick = onDoubleClick,
                     onLongClick = {
-                        onClick()
+                        onSelectForContext()
                         contextMenuExpanded = true
                     },
                 ),
@@ -274,129 +293,67 @@ private fun IrisGridCard(
                             .alpha(if (isRejected) IrisColors.RejectedAlpha else 1f),
                     )
                 } else {
-                Icon(
-                    imageVector = Icons.Rounded.PhotoCamera,
-                    contentDescription = null,
-                    tint = IrisColors.TextSecondary.copy(alpha = 0.35f),
-                    modifier = Modifier.size(28.dp),
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoCamera,
+                        contentDescription = null,
+                        tint = IrisColors.TextSecondary.copy(alpha = 0.35f),
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+
+                // Top-left pick/reject/target indicator
+                IrisStatusBadges(
+                    pick = asset.culling.pick,
+                    targetStatus = targetStatus,
+                    compact = compact,
+                    onTargetClick = if (targetStatus.isBackedUp) onBadgeRemoveTargetClick else null,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(if (compact) 4.dp else 6.dp),
+                )
+
+                // Top-right unified format badge
+                IrisFormatBadge(
+                    kind = asset.kind,
+                    compact = true,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(if (compact) 4.dp else 6.dp),
                 )
             }
 
-            // Top-left pick/reject/target indicator
-            if (asset.culling.pick != PickFlag.NONE || targetStatus.state != TargetSyncState.NOT_COPIED) {
-                val badgeModifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xB8121212))
-                    .let { base ->
-                        if (targetStatus.isBackedUp) {
-                            base.clickable(onClick = onBadgeRemoveTargetClick)
-                        } else {
-                            base
-                        }
-                    }
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-
+            // Card footer: truncated stem on left + vector stars on right
+            if (!hideFilename || asset.culling.rating > 0) {
                 Row(
-                    modifier = badgeModifier,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = if (compact) 6.dp else 8.dp,
+                            vertical = if (compact) 4.dp else 6.dp,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    if (asset.culling.pick != PickFlag.NONE) {
-                        val symbol = if (asset.culling.pick == PickFlag.PICKED) "●" else "✕"
-                        val fg = if (asset.culling.pick == PickFlag.PICKED) {
-                            IrisColors.PickedGreen
-                        } else {
-                            IrisColors.RejectedRed
-                        }
+                    if (!hideFilename) {
                         Text(
-                            text = symbol,
-                            color = fg,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = asset.stem,
+                            color = IrisColors.TextPrimary,
+                            fontSize = if (compact) 10.sp else 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                    when (targetStatus.state) {
-                        TargetSyncState.COPIED -> {
-                            Text(
-                                text = "✓",
-                                color = IrisColors.PickedGreen,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        TargetSyncState.QUEUED,
-                        TargetSyncState.COPYING -> {
-                            CircularProgressIndicator(
-                                color = IrisColors.AccentYellow,
-                                strokeWidth = 1.5.dp,
-                                modifier = Modifier.size(10.dp),
-                            )
-                        }
-                        TargetSyncState.ERROR -> {
-                            Text(
-                                text = "!",
-                                color = IrisColors.RejectedRed,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        TargetSyncState.NOT_COPIED -> Unit
+                    if (asset.culling.rating > 0) {
+                        if (!hideFilename) Spacer(Modifier.width(6.dp))
+                        IrisStarRatingBadge(
+                            rating = asset.culling.rating,
+                            ultraCompact = ultraCompactRating,
+                        )
                     }
                 }
             }
-
-            // Top-right format badge
-            val (badgeFg, badgeBg) = asset.kind.badgeColors()
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xB8121212))
-                    .background(badgeBg)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            ) {
-                Text(
-                    text = asset.kind.badgeLabel(),
-                    color = badgeFg,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-
-        // Card footer: truncated stem on left + yellow stars on right (hidden if 0)
-        if (!hideFilename || asset.culling.rating > 0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (compact) 5.dp else 8.dp, vertical = if (compact) 4.dp else 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                if (!hideFilename) {
-                    Text(
-                        text = asset.stem,
-                        color = IrisColors.TextPrimary,
-                        fontSize = if (compact) 10.sp else 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (asset.culling.rating > 0) {
-                    if (!hideFilename) Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "★".repeat(asset.culling.rating),
-                        color = IrisColors.AccentYellow,
-                        fontSize = if (compact) 9.sp else 10.sp,
-                    )
-                }
-            }
-        }
         }
 
         DropdownMenu(
@@ -409,14 +366,14 @@ private fun IrisGridCard(
                 leadingIcon = { Icon(Icons.Rounded.Photo, null, tint = IrisColors.TextSecondary) },
                 onClick = {
                     contextMenuExpanded = false
-                    onDoubleClick()
+                    onOpenSingle()
                 },
             )
             if (onTogglePick != null) {
                 DropdownMenuItem(
                     text = {
                         Text(
-                            if (asset.culling.pick == PickFlag.PICKED) "Rimuovi Pick (P)" else "Pick (P)",
+                            if (asset.culling.pick == PickFlag.PICKED) "Rimuovi Pick" else "Pick",
                             color = IrisColors.PickedGreen,
                         )
                     },
@@ -429,7 +386,7 @@ private fun IrisGridCard(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            if (asset.culling.pick == PickFlag.REJECTED) "Rimuovi Scartata (X)" else "Scarta (X)",
+                            if (asset.culling.pick == PickFlag.REJECTED) "Rimuovi Scartata" else "Scarta",
                             color = IrisColors.RejectedRed,
                         )
                     },
@@ -442,7 +399,7 @@ private fun IrisGridCard(
             }
             if (onClearPick != null && asset.culling.pick != PickFlag.NONE) {
                 DropdownMenuItem(
-                    text = { Text("Rimuovi flag (U)", color = IrisColors.TextPrimary) },
+                    text = { Text("Rimuovi flag", color = IrisColors.TextPrimary) },
                     leadingIcon = { Icon(Icons.Rounded.RemoveCircleOutline, null, tint = IrisColors.TextSecondary) },
                     onClick = {
                         contextMenuExpanded = false
@@ -451,38 +408,53 @@ private fun IrisGridCard(
                 )
             }
             if (onSetRating != null) {
-                DropdownMenuItem(
-                    text = {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    for (value in 0..5) {
+                        val active = value == asset.culling.rating
                         Row(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
+                                .clip(CircleShape)
+                                .background(if (active) IrisColors.AccentYellow else IrisColors.SurfaceControl)
+                                .border(
+                                    1.dp,
+                                    if (active) IrisColors.AccentYellow else IrisColors.BorderSubtle,
+                                    CircleShape,
+                                )
+                                .clickable {
+                                    contextMenuExpanded = false
+                                    onSetRating(value)
+                                }
+                                .padding(horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.Center,
                         ) {
-                            for (star in 1..5) {
-                                val filled = star <= asset.culling.rating
+                            if (value > 0) {
                                 Icon(
-                                    imageVector = if (filled) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                    contentDescription = "$star stelle",
-                                    tint = if (filled) IrisColors.AccentYellow else IrisColors.TextSecondary,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clickable {
-                                            contextMenuExpanded = false
-                                            onSetRating(star)
-                                        },
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = null,
+                                    tint = if (active) IrisColors.OnAccent else IrisColors.AccentYellow,
+                                    modifier = Modifier.size(11.dp),
                                 )
                             }
+                            Text(
+                                text = value.toString(),
+                                color = if (active) IrisColors.OnAccent else IrisColors.TextPrimary,
+                                style = IrisTextStyles.PillNumeric,
+                                fontSize = 11.sp,
+                            )
                         }
-                    },
-                    onClick = {
-                        contextMenuExpanded = false
-                        onSetRating(0)
-                    },
-                )
+                    }
+                }
             }
             HorizontalDivider(color = IrisColors.BorderSubtle)
             if (onCopyToSelected != null) {
                 DropdownMenuItem(
-                    text = { Text("Copia in Selezionate (Shift+C)", color = IrisColors.TextPrimary) },
+                    text = { Text("Copia in Selezionate", color = IrisColors.TextPrimary) },
                     leadingIcon = { Icon(Icons.Rounded.FileCopy, null, tint = IrisColors.TextSecondary) },
                     onClick = {
                         contextMenuExpanded = false
@@ -492,7 +464,7 @@ private fun IrisGridCard(
             }
             if (onMoveToSelected != null) {
                 DropdownMenuItem(
-                    text = { Text("Sposta in Selezionate (Shift+M)", color = IrisColors.TextPrimary) },
+                    text = { Text("Sposta in Selezionate", color = IrisColors.TextPrimary) },
                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null, tint = IrisColors.TextSecondary) },
                     onClick = {
                         contextMenuExpanded = false
@@ -502,7 +474,7 @@ private fun IrisGridCard(
             }
             if (targetStatus.isBackedUp) {
                 DropdownMenuItem(
-                    text = { Text("Rimuovi copia da Target (Shift+Canc)", color = IrisColors.RejectedRed) },
+                    text = { Text("Rimuovi copia da Target", color = IrisColors.RejectedRed) },
                     leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null, tint = IrisColors.RejectedRed) },
                     onClick = {
                         contextMenuExpanded = false
@@ -522,7 +494,7 @@ private fun IrisGridCard(
             }
             if (onTrash != null) {
                 DropdownMenuItem(
-                    text = { Text("Sposta nel cestino (Canc)", color = IrisColors.RejectedRed) },
+                    text = { Text("Sposta nel cestino", color = IrisColors.RejectedRed) },
                     leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = IrisColors.RejectedRed) },
                     onClick = {
                         contextMenuExpanded = false

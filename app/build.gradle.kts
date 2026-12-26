@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.newtonh725.irismobile"
         minSdk = 31
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.5.0"
+        versionCode = 13
+        versionName = "1.5.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -37,12 +37,19 @@ android {
     buildTypes {
         release {
             val releaseSigning = signingConfigs.getByName("release")
+            val isCi = System.getenv("CI").equals("true", ignoreCase = true)
+            if (releaseSigning.storeFile == null && isCi) {
+                throw org.gradle.api.GradleException(
+                    "Release signing keystore is required in CI (set IRIS_KEYSTORE_* env vars).",
+                )
+            }
             signingConfig = if (releaseSigning.storeFile != null) {
                 releaseSigning
             } else {
                 signingConfigs.getByName("debug")
             }
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

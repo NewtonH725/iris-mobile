@@ -6,9 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,11 +14,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -33,8 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,13 +46,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +89,13 @@ fun IrisMainScreen(
     callbacks: IrisScreenCallbacks,
 ) {
     val canvasController = remember { IrisCanvasController() }
+    var dockExpanded by remember { mutableStateOf(false) }
+    var dockStarStripOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.currentAsset?.id, state.viewMode) {
+        dockExpanded = false
+        dockStarStripOpen = false
+    }
 
     BackHandler(
         enabled = state.activeDialog != ActiveDialog.NONE ||
@@ -188,24 +195,39 @@ fun IrisMainScreen(
                             callbacks = callbacks,
                             canvasController = canvasController,
                             profile = profile,
+                            dockExpanded = dockExpanded,
+                            onDockExpandedChange = {
+                                dockExpanded = it
+                                if (!it) dockStarStripOpen = false
+                            },
+                            onStarStripOpenChange = { dockStarStripOpen = it },
                         )
                         IrisFormFactor.PHONE -> PhoneMainScreen(
                             state = state,
                             callbacks = callbacks,
                             canvasController = canvasController,
                             profile = profile,
+                            dockExpanded = dockExpanded,
+                            onDockExpandedChange = {
+                                dockExpanded = it
+                                if (!it) dockStarStripOpen = false
+                            },
+                            onStarStripOpenChange = { dockStarStripOpen = it },
                         )
                     }
                 }
 
                 IrisDialogs(
-                    activeDialog = state.activeDialog,
-                    trashStats = state.trashStats,
-                    pendingRemovalAsset = state.pendingRemovalAsset,
-                    pendingRemovalRefs = state.pendingRemovalRefs,
+                    state = state,
                     onDismiss = callbacks.onDismissDialog,
                     onConfirmEmptyTrash = callbacks.onConfirmEmptyTrash,
                     onConfirmRemoveTargetCopy = callbacks.onConfirmRemoveTargetCopy,
+                    onToggleAutoAdvance = callbacks.onToggleAutoAdvance,
+                    onToggleCopyIncludeJpg = callbacks.onToggleCopyIncludeJpg,
+                    onSetAutoHideTopBarFullscreen = callbacks.onSetAutoHideTopBarFullscreen,
+                    onSetCheckUpdatesOnStartup = callbacks.onSetCheckUpdatesOnStartup,
+                    onClearCache = callbacks.onClearCache,
+                    onEmptyTrash = callbacks.onRequestEmptyTrash,
                 )
 
                 state.availableUpdate?.let { release ->
@@ -232,12 +254,31 @@ fun IrisMainScreen(
                 }
 
                 state.snackbarNotice?.let { notice ->
-                    val snackbarBottom = PhoneLayoutMetrics.snackbarBottomPadding(state, profile)
+                    val snackbarBottom = PhoneLayoutMetrics.snackbarBottomPadding(
+                        state = state,
+                        profile = profile,
+                        dockExpanded = dockExpanded,
+                        starStripOpen = dockStarStripOpen,
+                    )
+                    val sidebarReserveEnd = if (
+                        profile.useExifSidebar &&
+                        state.showExifPanel &&
+                        !state.quickCullMode &&
+                        !state.isEmpty
+                    ) {
+                        336.dp
+                    } else {
+                        16.dp
+                    }
                     Snackbar(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = snackbarBottom),
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                            )
+                            .padding(start = 16.dp, end = sidebarReserveEnd, bottom = snackbarBottom)
+                            .widthIn(max = 520.dp),
+                        shape = RoundedCornerShape(12.dp),
                         containerColor = IrisColors.SurfaceCard,
                         contentColor = IrisColors.TextPrimary,
                         action = {
@@ -335,7 +376,7 @@ private fun IrisEmptyState(
             Column(
                 modifier = if (isPhone) Modifier.widthIn(max = 360.dp).fillMaxWidth() else Modifier,
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Button(
                     onClick = onOpenFolder,
@@ -345,10 +386,10 @@ private fun IrisEmptyState(
                         contentColor = IrisColors.OnAccent,
                     ),
                     contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
-                    modifier = if (isPhone) Modifier.fillMaxWidth() else Modifier,
+                    modifier = if (isPhone) Modifier.fillMaxWidth() else Modifier.widthIn(min = 220.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.FolderOpen,
+                        imageVector = Icons.Rounded.FolderOpen,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -356,36 +397,35 @@ private fun IrisEmptyState(
                     Text("Apri cartella", fontWeight = FontWeight.SemiBold)
                 }
 
-                val inspectInteraction = remember { MutableInteractionSource() }
-                val isInspectHovered by inspectInteraction.collectIsHoveredAsState()
-                val isInspectPressed by inspectInteraction.collectIsPressedAsState()
-                Box(
+                Row(
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(
-                            interactionSource = inspectInteraction,
-                            indication = null,
-                            onClick = onOpenSinglePhoto,
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
+                        .heightIn(min = 44.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenSinglePhoto)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ImageSearch,
+                        contentDescription = null,
+                        tint = IrisColors.TextSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
                     Text(
                         text = "Ispeziona singolo file",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (isInspectHovered || isInspectPressed) {
-                            IrisColors.AccentYellow
-                        } else {
-                            Color.White.copy(alpha = 0.68f)
-                        },
+                        color = IrisColors.TextSecondary,
                         textDecoration = TextDecoration.Underline,
                     )
                 }
             }
 
             if (hasLastFolder) {
-                TextButton(onClick = onReopenLastFolder) {
+                TextButton(
+                    onClick = onReopenLastFolder,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.History,
                         contentDescription = null,
@@ -398,13 +438,13 @@ private fun IrisEmptyState(
             }
 
             if (!hasAllFilesAccess) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier
                         .widthIn(max = 480.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(IrisColors.SurfaceCard)
-                        .border(1.dp, IrisColors.BorderSubtle, RoundedCornerShape(14.dp))
+                        .border(1.dp, IrisColors.BorderSubtle, RoundedCornerShape(16.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -421,23 +461,26 @@ private fun IrisEmptyState(
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    TextButton(onClick = onRequestAllFilesAccess) {
+                    TextButton(
+                        onClick = onRequestAllFilesAccess,
+                        modifier = Modifier.heightIn(min = 44.dp),
+                    ) {
                         Text("Abilita", color = IrisColors.AccentYellow, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onOpenGuide) {
+                TextButton(onClick = onOpenGuide, modifier = Modifier.heightIn(min = 44.dp)) {
                     Text("Guida", color = IrisColors.TextSecondary, fontSize = 12.sp)
                 }
-                TextButton(onClick = onCheckForUpdates) {
+                TextButton(onClick = onCheckForUpdates, modifier = Modifier.heightIn(min = 44.dp)) {
                     Text("Aggiornamenti", color = IrisColors.TextSecondary, fontSize = 12.sp)
                 }
-                TextButton(onClick = onOpenAbout) {
+                TextButton(onClick = onOpenAbout, modifier = Modifier.heightIn(min = 44.dp)) {
                     Text("Info", color = IrisColors.TextSecondary, fontSize = 12.sp)
                 }
             }

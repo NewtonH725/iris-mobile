@@ -97,6 +97,7 @@ fun ShortcutsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(16.dp),
         containerColor = IrisColors.SurfaceCard,
         titleContentColor = IrisColors.TextPrimary,
         title = {

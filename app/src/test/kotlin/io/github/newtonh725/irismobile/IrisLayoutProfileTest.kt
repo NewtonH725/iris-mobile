@@ -22,6 +22,7 @@ class IrisLayoutProfileTest {
         assertEquals(IrisFormFactor.PHONE, landscape.formFactor)
         assertTrue(landscape.isPhone)
         assertTrue(landscape.isLandscape)
+        assertTrue(landscape.isPhoneLandscape)
         assertFalse(landscape.useExifSidebar)
         assertFalse(landscape.showGridSizeSlider)
     }
@@ -49,7 +50,7 @@ class IrisLayoutProfileTest {
         assertEquals(IrisFormFactor.TABLET, foldable.formFactor)
         assertTrue(foldable.isTablet)
         assertFalse(foldable.useExifSidebar)
-        assertFalse(foldable.showGridSizeSlider)
+        assertTrue(foldable.showGridSizeSlider)
     }
 
     @Test

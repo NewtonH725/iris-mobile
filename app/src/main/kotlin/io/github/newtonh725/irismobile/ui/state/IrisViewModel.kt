@@ -230,6 +230,17 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
             result.fold(
                 onSuccess = { apkFile ->
+                    val sigCheck = withContext(Dispatchers.IO) {
+                        ApkInstaller.verifyApkPackageAndSignature(app, apkFile)
+                    }
+                    if (sigCheck.isFailure) {
+                        withContext(Dispatchers.IO) { runCatching { apkFile.delete() } }
+                        showSnackbar(
+                            sigCheck.exceptionOrNull()?.message
+                                ?: "Verifica firma APK fallita: aggiornamento annullato",
+                        )
+                        return@fold
+                    }
                     pendingInstallApkFile = apkFile
                     if (ApkInstaller.canInstallPackages(app)) {
                         pendingInstallApkFile = null
@@ -658,6 +669,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun setSelectedTargetFolder(uri: Uri) {
         storage.takePersistablePermissionIfPossible(uri, persistPermission = true)
         val uriString = uri.toString()
+        pruneSafGrants(targetUriOverride = uriString)
         val displayName = storage.resolveTreeDisplayName(uri)
         _uiState.update {
             it.copy(
@@ -695,6 +707,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun useLocalSelectedFolder() {
         val sentinel = IrisConfig.LOCAL_SELEZIONATE_SENTINEL
+        pruneSafGrants(targetUriOverride = sentinel)
         _uiState.update {
             it.copy(
                 selectedTargetUri = sentinel,
@@ -709,9 +722,26 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
     fun resetSelectedTargetFolder() {
         pendingDirectCopyAssetId = null
         pendingDirectCopyShouldAutoAdvance = false
+        pruneSafGrants(targetUriOverride = null)
         viewModelScope.launch { configRepo.setSelectedTargetUri(null) }
         refreshTargetBackupStatuses(overrideTargetUri = null)
         showSnackbar("Cartella Target azzerata: verrà chiesta alla prossima selezione")
+    }
+
+    private fun pruneSafGrants(targetUriOverride: String? = _uiState.value.selectedTargetUri) {
+        val keepUris = buildSet {
+            currentTreeUri?.takeIf { it.scheme == "content" }?.let(::add)
+            _uiState.value.lastOpenedFolderUri
+                ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                ?.takeIf { it.scheme == "content" }
+                ?.let(::add)
+            targetUriOverride
+                ?.takeIf { it.isNotBlank() && it != IrisConfig.LOCAL_SELEZIONATE_SENTINEL }
+                ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                ?.takeIf { it.scheme == "content" }
+                ?.let(::add)
+        }
+        storage.prunePersistedUriPermissions(keepUris)
     }
 
     fun onTargetFolderPickCancelled() {

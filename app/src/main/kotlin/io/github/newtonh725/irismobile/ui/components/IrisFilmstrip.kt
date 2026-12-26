@@ -18,13 +18,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -33,9 +37,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,17 +60,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
-import io.github.newtonh725.irismobile.core.culling.TargetSyncState
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.decoder.AndroidImageDecoder
+import io.github.newtonh725.irismobile.ui.adaptive.IrisLayoutProfile
+import io.github.newtonh725.irismobile.ui.adaptive.LocalIrisLayout
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
-import io.github.newtonh725.irismobile.ui.theme.badgeColors
-import io.github.newtonh725.irismobile.ui.theme.badgeLabel
 
 private const val FILMSTRIP_THUMB_EDGE = AndroidImageDecoder.SHARED_THUMB_DECODE_EDGE
 
@@ -75,12 +76,19 @@ object IrisFilmstripMetrics {
     val HANDLE_OPEN_HEIGHT = 20.dp
     val HANDLE_CLOSED_HEIGHT = 22.dp
     val STRIP_PHONE_HEIGHT = 72.dp
+    val STRIP_PHONE_LANDSCAPE_HEIGHT = 56.dp
     val STRIP_TABLET_HEIGHT = 104.dp
+
+    fun stripHeightFor(profile: IrisLayoutProfile): Dp = when {
+        profile.isPhoneLandscape -> STRIP_PHONE_LANDSCAPE_HEIGHT
+        profile.isPhone -> STRIP_PHONE_HEIGHT
+        else -> STRIP_TABLET_HEIGHT
+    }
 }
 
 /**
  * Collapsible Filmstrip with integrated top drag/tap handle when open, and a discrete
- * bottom tab handle when closed. Open by default and persistent via ConfigRepository.
+ * bottom tab handle (with enlarged touch target) when closed.
  */
 @Composable
 fun IrisFilmstrip(
@@ -99,13 +107,15 @@ fun IrisFilmstrip(
 ) {
     if (!showContainer) return
 
+    val profile = LocalIrisLayout.current
+    val stripHeight = IrisFilmstripMetrics.stripHeightFor(profile)
     val dragThresholdPx = with(LocalDensity.current) { 18.dp.toPx() }
     val latestOnSetExpanded by rememberUpdatedState(onSetExpanded)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding(),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
         contentAlignment = Alignment.BottomCenter,
     ) {
         AnimatedVisibility(
@@ -124,9 +134,10 @@ fun IrisFilmstrip(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(IrisColors.CanvasBg.copy(alpha = 0.88f))
-                    .border(1.dp, IrisColors.BorderSubtle),
+                    .background(IrisColors.SurfacePanel.copy(alpha = 0.90f)),
             ) {
+                HorizontalDivider(color = IrisColors.BorderSubtle)
+
                 // Integrated 20.dp handle bar: tap or swipe down to collapse
                 Box(
                     modifier = Modifier
@@ -153,16 +164,13 @@ fun IrisFilmstrip(
                     state = listState,
                     contentPadding = PaddingValues(
                         horizontal = if (compact) 8.dp else 12.dp,
-                        vertical = if (compact) 6.dp else 8.dp,
+                        vertical = if (compact) 4.dp else 8.dp,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(
-                            if (compact) IrisFilmstripMetrics.STRIP_PHONE_HEIGHT
-                            else IrisFilmstripMetrics.STRIP_TABLET_HEIGHT,
-                        ),
+                        .height(stripHeight),
                 ) {
                     itemsIndexed(
                         items = assets,
@@ -174,6 +182,7 @@ fun IrisFilmstrip(
                             targetStatus = targetStatus,
                             active = (index == currentIndex),
                             compact = compact,
+                            isLandscapeCompact = profile.isPhoneLandscape,
                             getCachedThumbnail = getCachedThumbnail,
                             loadThumbnail = loadThumbnail,
                             cacheGeneration = cacheGeneration,
@@ -184,7 +193,7 @@ fun IrisFilmstrip(
             }
         }
 
-        // Discrete bottom tab handle when closed: tap or swipe up to reopen
+        // Discrete bottom tab handle when closed: 40.dp hit-box wrapping 22.dp visual tab
         AnimatedVisibility(
             visible = !expanded,
             enter = fadeIn(tween(150)),
@@ -193,33 +202,33 @@ fun IrisFilmstrip(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(IrisFilmstripMetrics.HANDLE_CLOSED_HEIGHT)
+                    .height(40.dp)
                     .filmstripHandleGestures(
                         dragDirectionSign = -1f,
                         dragThresholdPx = dragThresholdPx,
                         actionLabel = "Mostra Filmstrip (B)",
                         onTrigger = { latestOnSetExpanded(true) },
                     ),
-                contentAlignment = Alignment.Center,
+                contentAlignment = Alignment.BottomCenter,
             ) {
                 Row(
                     modifier = Modifier
                         .height(IrisFilmstripMetrics.HANDLE_CLOSED_HEIGHT)
                         .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                        .background(Color(0xB81C1C1E))
+                        .background(IrisColors.OverlayGlass)
                         .border(
                             1.dp,
                             IrisColors.BorderSubtle,
                             RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
                         )
-                        .padding(horizontal = 18.dp),
+                        .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowUp,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.72f),
+                        tint = IrisColors.TextSecondary,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -280,6 +289,7 @@ private fun FilmstripCard(
     targetStatus: TargetAssetStatus,
     active: Boolean,
     compact: Boolean,
+    isLandscapeCompact: Boolean,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
     cacheGeneration: Long,
@@ -301,23 +311,29 @@ private fun FilmstripCard(
         asset.culling.pick == PickFlag.PICKED || targetStatus.isBackedUp -> IrisColors.PickedGreen
         else -> IrisColors.BorderSubtle
     }
-    val outerModifier = if (active) {
-        Modifier
-            .border(2.dp, IrisColors.AccentYellow, RoundedCornerShape(10.dp))
-            .padding(2.dp)
-    } else {
-        Modifier
+    val cardWidth = when {
+        isLandscapeCompact -> 64.dp
+        compact -> 76.dp
+        else -> 116.dp
     }
+    val cardHeight = when {
+        isLandscapeCompact -> 46.dp
+        compact -> 56.dp
+        else -> 86.dp
+    }
+    val cornerRadius = if (compact) 8.dp else 10.dp
 
     Box(
-        modifier = outerModifier
-            .size(
-                width = if (compact) 76.dp else 116.dp,
-                height = if (compact) 56.dp else 86.dp,
-            )
-            .clip(RoundedCornerShape(8.dp))
+        modifier = Modifier
+            .size(width = cardWidth, height = cardHeight)
+            .clip(RoundedCornerShape(cornerRadius))
             .background(IrisColors.CanvasBg)
-            .border(1.5.dp, statusBorderColor, RoundedCornerShape(8.dp))
+            .irisCardOutline(
+                selected = active,
+                statusColor = statusBorderColor,
+                cornerRadius = cornerRadius,
+                statusWidth = 1.5.dp,
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -337,83 +353,34 @@ private fun FilmstripCard(
                 imageVector = Icons.Rounded.PhotoCamera,
                 contentDescription = null,
                 tint = IrisColors.TextSecondary.copy(alpha = 0.35f),
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
 
-        if (asset.culling.pick != PickFlag.NONE || targetStatus.state != TargetSyncState.NOT_COPIED) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(4.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xB8121212))
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                if (asset.culling.pick != PickFlag.NONE) {
-                    val symbol = if (asset.culling.pick == PickFlag.PICKED) "●" else "✕"
-                    val fg = if (asset.culling.pick == PickFlag.PICKED) {
-                        IrisColors.PickedGreen
-                    } else {
-                        IrisColors.RejectedRed
-                    }
-                    Text(text = symbol, color = fg, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                }
-                when (targetStatus.state) {
-                    TargetSyncState.COPIED -> {
-                        Text(text = "✓", color = IrisColors.PickedGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                    TargetSyncState.QUEUED,
-                    TargetSyncState.COPYING -> {
-                        CircularProgressIndicator(
-                            color = IrisColors.AccentYellow,
-                            strokeWidth = 1.2.dp,
-                            modifier = Modifier.size(8.dp),
-                        )
-                    }
-                    TargetSyncState.ERROR -> {
-                        Text(text = "!", color = IrisColors.RejectedRed, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                    TargetSyncState.NOT_COPIED -> Unit
-                }
-            }
-        }
+        IrisStatusBadges(
+            pick = asset.culling.pick,
+            targetStatus = targetStatus,
+            compact = true,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(4.dp),
+        )
 
-        val (badgeFg, badgeBg) = asset.kind.badgeColors()
-        Box(
+        IrisFormatBadge(
+            kind = asset.kind,
+            compact = true,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(4.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xB8121212))
-                .background(badgeBg)
-                .padding(horizontal = 4.dp, vertical = 1.dp),
-        ) {
-            Text(
-                text = asset.kind.badgeLabel(),
-                color = badgeFg,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+                .padding(4.dp),
+        )
 
-        if (asset.culling.rating > 0) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 3.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xB8121212))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-            ) {
-                Text(
-                    text = "★".repeat(asset.culling.rating),
-                    color = IrisColors.AccentYellow,
-                    fontSize = 9.sp,
-                )
-            }
-        }
+        IrisStarRatingBadge(
+            rating = asset.culling.rating,
+            ultraCompact = compact,
+            withScrim = true,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 3.dp),
+        )
     }
 }

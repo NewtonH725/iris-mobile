@@ -24,11 +24,13 @@ class PosixStorageBackend(private val context: Context) {
         if (!isAllFilesAccessGranted()) return null
         if (treeUri.scheme == "file") {
             val f = treeUri.path?.let(::File)
-            return f?.takeIf { isReadablePosixDirectory(it) }
+            return f?.takeIf { isAllowedExternalPosixPath(it) && isReadablePosixDirectory(it) }
         }
         if (treeUri.authority != EXTERNAL_STORAGE_AUTHORITY) return null
         val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
-        return resolveExternalStorageDocId(docId)?.takeIf { isReadablePosixDirectory(it) }
+        return resolveExternalStorageDocId(docId)?.takeIf {
+            isAllowedExternalPosixPath(it) && isReadablePosixDirectory(it)
+        }
     }
 
     private fun isReadablePosixDirectory(dir: File): Boolean {
@@ -43,11 +45,15 @@ class PosixStorageBackend(private val context: Context) {
     fun resolveSingleFileUri(fileUri: Uri): File? {
         if (!isAllFilesAccessGranted()) return null
         if (fileUri.scheme == "file") {
-            return fileUri.path?.let(::File)?.takeIf { it.exists() && it.isFile && it.canRead() }
+            return fileUri.path?.let(::File)?.takeIf {
+                isAllowedExternalPosixPath(it) && it.exists() && it.isFile && it.canRead()
+            }
         }
         if (fileUri.authority == EXTERNAL_STORAGE_AUTHORITY) {
             val docId = runCatching { DocumentsContract.getDocumentId(fileUri) }.getOrNull() ?: return null
-            return resolveExternalStorageDocId(docId)?.takeIf { it.exists() && it.isFile && it.canRead() }
+            return resolveExternalStorageDocId(docId)?.takeIf {
+                isAllowedExternalPosixPath(it) && it.exists() && it.isFile && it.canRead()
+            }
         }
         // Best-effort MediaStore _data lookup if available
         if (fileUri.scheme == "content") {
@@ -57,7 +63,9 @@ class PosixStorageBackend(private val context: Context) {
                         val path = cursor.getString(0)
                         if (!path.isNullOrBlank()) {
                             val candidate = File(path)
-                            if (candidate.exists() && candidate.isFile && candidate.canRead()) {
+                            if (isAllowedExternalPosixPath(candidate) &&
+                                candidate.exists() && candidate.isFile && candidate.canRead()
+                            ) {
                                 return candidate
                             }
                         }
@@ -111,6 +119,10 @@ class PosixStorageBackend(private val context: Context) {
                     continue
                 }
                 if (!file.isFile || file.isHidden) continue
+                val isFileSymlink = runCatching {
+                    java.nio.file.Files.isSymbolicLink(file.toPath())
+                }.getOrDefault(false)
+                if (isFileSymlink) continue
                 entries += SimplePhotoFileEntry(
                     name = name,
                     uriOrPath = file.absolutePath,
@@ -139,11 +151,8 @@ class PosixStorageBackend(private val context: Context) {
         }
     }.getOrNull()
 
-    fun readText(path: String): String? = runCatching {
-        val file = File(path)
-        if (!file.exists() || !file.isFile) return null
-        file.readText(Charsets.UTF_8)
-    }.getOrNull()
+    fun readText(path: String, maxBytes: Int = MAX_TEXT_READ_BYTES): String? =
+        readBytes(path, maxBytes = maxBytes)?.toString(Charsets.UTF_8)
 
     fun writeText(path: String, content: String): Boolean = runCatching {
         val file = File(path)
@@ -168,10 +177,11 @@ class PosixStorageBackend(private val context: Context) {
         targetFile
     }.getOrNull()
 
-    private fun resolveExternalStorageDocId(docId: String): File? {
+    internal fun resolveExternalStorageDocId(docId: String): File? {
         val colonIdx = docId.indexOf(':')
         if (colonIdx < 0) return null
         val volume = docId.substring(0, colonIdx)
+        if (volume == "." || volume == ".." || !VOLUME_ID_REGEX.matches(volume)) return null
         val relPath = docId.substring(colonIdx + 1).trimStart('/')
 
         val root = if (volume.equals("primary", ignoreCase = true)) {
@@ -179,7 +189,31 @@ class PosixStorageBackend(private val context: Context) {
         } else {
             File("/storage/$volume")
         }
-        return if (relPath.isEmpty()) root else File(root, relPath)
+        val candidate = if (relPath.isEmpty()) root else File(root, relPath)
+        val rootCanonical = runCatching { root.canonicalFile }.getOrNull() ?: return null
+        val candidateCanonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+        val withinRoot = candidateCanonical == rootCanonical ||
+            candidateCanonical.path.startsWith(rootCanonical.path + File.separator)
+        return if (withinRoot) candidateCanonical else null
+    }
+
+    private fun isAllowedExternalPosixPath(file: File): Boolean {
+        val isSymlink = runCatching {
+            java.nio.file.Files.isSymbolicLink(file.toPath())
+        }.getOrDefault(true)
+        if (isSymlink) return false
+        val canonical = runCatching { file.canonicalFile }.getOrNull() ?: return false
+        val appDataCanonical = runCatching { context.dataDir.canonicalPath }.getOrNull()
+        if (appDataCanonical != null &&
+            (canonical.path == appDataCanonical || canonical.path.startsWith(appDataCanonical + File.separator))
+        ) {
+            return false
+        }
+        val extCanonical = runCatching { Environment.getExternalStorageDirectory().canonicalPath }.getOrNull()
+        val inPrimaryExternal = extCanonical != null &&
+            (canonical.path == extCanonical || canonical.path.startsWith(extCanonical + File.separator))
+        val inStorageMount = canonical.path.startsWith("/storage/")
+        return inPrimaryExternal || inStorageMount
     }
 
     private class PosixChannelSource(
@@ -214,5 +248,7 @@ class PosixStorageBackend(private val context: Context) {
 
     private companion object {
         private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+        private const val MAX_TEXT_READ_BYTES = 2 * 1024 * 1024
+        private val VOLUME_ID_REGEX = Regex("^[A-Za-z0-9._-]+$")
     }
 }

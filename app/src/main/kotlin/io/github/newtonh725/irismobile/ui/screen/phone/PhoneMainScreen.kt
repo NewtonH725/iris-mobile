@@ -21,7 +21,7 @@ import io.github.newtonh725.irismobile.ui.state.IrisUiState
 /**
  * Smartphone layout (`sw < 600dp`):
  * Shares the unified full-bleed `IrisUnifiedWorkspace`, minimal `IrisTopBar`,
- * compact 72.dp `IrisFilmstrip`, `FloatingCullingDock`, and `ExifBottomSheet`.
+ * adaptive `IrisFilmstrip`, `FloatingCullingDock`, and `ExifBottomSheet`.
  */
 @Composable
 fun BoxScope.PhoneMainScreen(
@@ -29,6 +29,9 @@ fun BoxScope.PhoneMainScreen(
     callbacks: IrisScreenCallbacks,
     canvasController: IrisCanvasController,
     profile: IrisLayoutProfile,
+    dockExpanded: Boolean,
+    onDockExpandedChange: (Boolean) -> Unit,
+    onStarStripOpenChange: (Boolean) -> Unit,
 ) {
     val showTopBar = !state.isFullscreen || state.topBarVisibleInFullscreen
 
@@ -39,6 +42,9 @@ fun BoxScope.PhoneMainScreen(
             canvasController = canvasController,
             profile = profile,
             showTabletNavArrows = false,
+            dockExpanded = dockExpanded,
+            onDockExpandedChange = onDockExpandedChange,
+            onStarStripOpenChange = onStarStripOpenChange,
         )
 
         AnimatedVisibility(

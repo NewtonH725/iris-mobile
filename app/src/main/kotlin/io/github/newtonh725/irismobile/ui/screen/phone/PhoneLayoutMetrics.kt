@@ -8,24 +8,27 @@ import io.github.newtonh725.irismobile.ui.state.IrisUiState
 import io.github.newtonh725.irismobile.ui.state.ViewMode
 
 internal object PhoneLayoutMetrics {
-    fun snackbarBottomPadding(state: IrisUiState, profile: IrisLayoutProfile): Dp {
+    fun snackbarBottomPadding(
+        state: IrisUiState,
+        profile: IrisLayoutProfile,
+        dockExpanded: Boolean = false,
+        starStripOpen: Boolean = false,
+    ): Dp {
         if (state.isEmpty) return 20.dp
         val showBottomOverlays = !state.isFullscreen || state.overlaysVisible
         if (!showBottomOverlays) return 20.dp
         if (state.viewMode != ViewMode.SINGLE) return 20.dp
 
+        val isSinglePhotoSession = state.allAssets.size == 1 && !state.isScanning
         val dockBase = when {
-            state.quickCullMode -> 14.dp
+            state.quickCullMode || isSinglePhotoSession -> 14.dp
             state.filmstripOpen -> {
-                val stripH = if (profile.isPhone) {
-                    IrisFilmstripMetrics.STRIP_PHONE_HEIGHT
-                } else {
-                    IrisFilmstripMetrics.STRIP_TABLET_HEIGHT
-                }
+                val stripH = IrisFilmstripMetrics.stripHeightFor(profile)
                 stripH + IrisFilmstripMetrics.HANDLE_OPEN_HEIGHT + 10.dp
             }
             else -> IrisFilmstripMetrics.HANDLE_CLOSED_HEIGHT + 10.dp
         }
-        return dockBase + 60.dp
+        val extraDockHeight = if (dockExpanded && starStripOpen) 114.dp else 60.dp
+        return dockBase + extraDockHeight
     }
 }

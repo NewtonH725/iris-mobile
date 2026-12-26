@@ -164,12 +164,22 @@ class AppSanityTest {
         val tabletProfile = IrisLayoutProfile.resolve(1352f, 846f)
 
         val phoneOpen = PhoneLayoutMetrics.snackbarBottomPadding(loadedState, phoneProfile)
+        val phoneOpenWithStarStrip = PhoneLayoutMetrics.snackbarBottomPadding(
+            loadedState,
+            phoneProfile,
+            dockExpanded = true,
+            starStripOpen = true,
+        )
+        val phoneLandscapeProfile = IrisLayoutProfile.resolve(915f, 412f)
+        val phoneLandscapeOpen = PhoneLayoutMetrics.snackbarBottomPadding(loadedState, phoneLandscapeProfile)
         val tabletOpen = PhoneLayoutMetrics.snackbarBottomPadding(loadedState, tabletProfile)
         val phoneClosed = PhoneLayoutMetrics.snackbarBottomPadding(loadedState.copy(filmstripOpen = false), phoneProfile)
         val quickCull = PhoneLayoutMetrics.snackbarBottomPadding(loadedState.copy(quickCullMode = true), phoneProfile)
         val gridMode = PhoneLayoutMetrics.snackbarBottomPadding(loadedState.copy(viewMode = ViewMode.GRID), phoneProfile)
 
         assertTrue(tabletOpen > phoneOpen)
+        assertTrue(phoneOpenWithStarStrip > phoneOpen)
+        assertTrue(phoneOpen > phoneLandscapeOpen)
         assertTrue(phoneOpen > phoneClosed)
         assertTrue(phoneClosed > quickCull)
         assertEquals(20f, gridMode.value, 0.001f)

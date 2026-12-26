@@ -15,28 +15,29 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.newtonh725.irismobile.ui.adaptive.IrisLayoutProfile
@@ -57,12 +59,13 @@ import io.github.newtonh725.irismobile.ui.components.IrisGridView
 import io.github.newtonh725.irismobile.ui.state.IrisUiState
 import io.github.newtonh725.irismobile.ui.state.ViewMode
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
+import io.github.newtonh725.irismobile.ui.theme.IrisTextStyles
 
 /**
  * Shared full-bleed Grid + Single View workspace used identically by Phone and Tablet.
  * Combines `IrisPhotoPager` (with Swipe Up/Down culling), `IrisFilmstrip` (open by default,
- * collapsible via handle), `FloatingCullingDock` (animated offset above filmstrip/handle),
- * and transient `GestureFeedbackBadge`.
+ * auto-hidden for single-file sessions), `FloatingCullingDock` (animated offset above filmstrip),
+ * quick EXIF summary chip, and transient `GestureFeedbackBadge`.
  */
 @Composable
 internal fun IrisUnifiedWorkspace(
@@ -71,13 +74,16 @@ internal fun IrisUnifiedWorkspace(
     canvasController: IrisCanvasController,
     profile: IrisLayoutProfile,
     showTabletNavArrows: Boolean,
+    dockExpanded: Boolean,
+    onDockExpandedChange: (Boolean) -> Unit,
+    onStarStripOpenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val showTopBar = !state.isFullscreen || state.topBarVisibleInFullscreen
     val showBottomOverlays = !state.isFullscreen || state.overlaysVisible
     val currentAsset = state.currentAsset
     val decoded = state.currentPhoto
-    var dockExpanded by remember { mutableStateOf(false) }
+    val isSinglePhotoSession = state.allAssets.size <= 1 && !state.isScanning
 
     Box(modifier = modifier.fillMaxSize()) {
         when (state.viewMode) {
@@ -87,7 +93,7 @@ internal fun IrisUnifiedWorkspace(
                     targetSyncByAssetId = state.targetSyncByAssetId,
                     selectedIndex = state.currentIndex,
                     thumbSizeDp = state.gridThumbSizeDp,
-                    contentTopPaddingDp = if (showTopBar) 64 else 12,
+                    showTopBar = showTopBar,
                     getCachedThumbnail = callbacks.getCachedThumbnail,
                     loadDiskCachedThumbnail = callbacks.loadDiskCachedThumbnail,
                     loadThumbnail = callbacks.loadThumbnail,
@@ -136,7 +142,7 @@ internal fun IrisUnifiedWorkspace(
                         onPageSettled = callbacks.onPagerPageSettled,
                         onSingleTapInFit = {
                             if (dockExpanded) {
-                                dockExpanded = false
+                                onDockExpandedChange(false)
                             } else {
                                 callbacks.onSingleCanvasTapInFit()
                             }
@@ -155,23 +161,31 @@ internal fun IrisUnifiedWorkspace(
                             exit = fadeOut(),
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .padding(start = 14.dp),
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                                .padding(start = 10.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(IrisColors.PillBg)
-                                    .border(1.dp, IrisColors.BorderSubtle, CircleShape)
                                     .clickable(onClick = callbacks.onPreviousPhoto),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronLeft,
-                                    contentDescription = "Foto precedente",
-                                    tint = IrisColors.TextPrimary,
-                                    modifier = Modifier.size(22.dp),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(IrisColors.OverlayGlass)
+                                        .border(1.dp, IrisColors.BorderSubtle, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronLeft,
+                                        contentDescription = "Foto precedente",
+                                        tint = IrisColors.TextPrimary,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
                             }
                         }
 
@@ -181,23 +195,31 @@ internal fun IrisUnifiedWorkspace(
                             exit = fadeOut(),
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .padding(end = 14.dp),
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                                .padding(end = 10.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(IrisColors.PillBg)
-                                    .border(1.dp, IrisColors.BorderSubtle, CircleShape)
                                     .clickable(onClick = callbacks.onNextPhoto),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = "Foto successiva",
-                                    tint = IrisColors.TextPrimary,
-                                    modifier = Modifier.size(22.dp),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(IrisColors.OverlayGlass)
+                                        .border(1.dp, IrisColors.BorderSubtle, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "Foto successiva",
+                                        tint = IrisColors.TextPrimary,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -208,9 +230,9 @@ internal fun IrisUnifiedWorkspace(
                         modifier = Modifier.align(Alignment.Center),
                     )
 
-                    // Collapsible Filmstrip with top/bottom drag+tap handle
+                    // Collapsible Filmstrip with top/bottom drag+tap handle (auto-hidden on single file)
                     IrisFilmstrip(
-                        showContainer = !state.quickCullMode && showBottomOverlays,
+                        showContainer = !state.quickCullMode && showBottomOverlays && !isSinglePhotoSession,
                         expanded = state.filmstripOpen,
                         assets = state.filteredAssets,
                         targetSyncByAssetId = state.targetSyncByAssetId,
@@ -226,13 +248,9 @@ internal fun IrisUnifiedWorkspace(
 
                     // Unified Floating Expandable Culling Dock
                     val targetDockBottom = when {
-                        state.quickCullMode -> 14.dp
+                        state.quickCullMode || isSinglePhotoSession -> 14.dp
                         state.filmstripOpen -> {
-                            val stripH = if (profile.isPhone) {
-                                IrisFilmstripMetrics.STRIP_PHONE_HEIGHT
-                            } else {
-                                IrisFilmstripMetrics.STRIP_TABLET_HEIGHT
-                            }
+                            val stripH = IrisFilmstripMetrics.stripHeightFor(profile)
                             stripH + IrisFilmstripMetrics.HANDLE_OPEN_HEIGHT + 10.dp
                         }
                         else -> IrisFilmstripMetrics.HANDLE_CLOSED_HEIGHT + 10.dp
@@ -245,14 +263,67 @@ internal fun IrisUnifiedWorkspace(
                         ),
                         label = "dockBottomOffset",
                     )
+                    // On Phone: center when expanded so all 6 controls breathe.
+                    // On Tablet: stay right-anchored (1f) and expand in-place leftward.
                     val dockHorizontalBias by animateFloatAsState(
-                        targetValue = if (dockExpanded) 0f else 1f,
+                        targetValue = if (profile.isPhone && dockExpanded) 0f else 1f,
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
                             stiffness = Spring.StiffnessMedium,
                         ),
                         label = "dockHorizontalBias",
                     )
+
+                    // Quick EXIF summary chip on bottom-left (Single View, when EXIF panel is closed)
+                    val exifSummary = decoded?.exif?.formatExifPill().orEmpty()
+                    val showQuickExifChip = !state.quickCullMode &&
+                        showBottomOverlays &&
+                        !(profile.useExifSidebar && state.showExifPanel) &&
+                        !(profile.isPhone && dockExpanded) &&
+                        exifSummary.isNotBlank()
+
+                    AnimatedVisibility(
+                        visible = showQuickExifChip,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                            .padding(start = 14.dp, bottom = dockBottomOffset),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = callbacks.onToggleExifPanel),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .widthIn(max = if (profile.isPhone) 200.dp else 360.dp)
+                                    .clip(CircleShape)
+                                    .background(IrisColors.OverlayGlass)
+                                    .border(1.dp, IrisColors.BorderSubtle, CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = "Apri EXIF",
+                                    tint = IrisColors.AccentYellow,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = exifSummary,
+                                    color = IrisColors.TextPrimary,
+                                    style = IrisTextStyles.PillNumeric,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
 
                     AnimatedVisibility(
                         visible = state.showCullingPill && showBottomOverlays && currentAsset != null,
@@ -261,8 +332,7 @@ internal fun IrisUnifiedWorkspace(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                             .padding(horizontal = 14.dp)
                             .padding(bottom = dockBottomOffset),
                     ) {
@@ -272,7 +342,8 @@ internal fun IrisUnifiedWorkspace(
                                     asset = currentAsset,
                                     targetStatus = state.targetStatusFor(currentAsset.id),
                                     expanded = dockExpanded,
-                                    onExpandedChange = { dockExpanded = it },
+                                    onExpandedChange = onDockExpandedChange,
+                                    onStarStripOpenChange = onStarStripOpenChange,
                                     onRatingTap = callbacks.onRatingTap,
                                     onTogglePick = callbacks.onTogglePickFlag,
                                     onTargetAction = callbacks.onTargetActionForCurrent,
@@ -298,7 +369,7 @@ internal fun IrisUnifiedWorkspace(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .clip(CircleShape)
-                    .background(IrisColors.PillBg)
+                    .background(IrisColors.OverlayGlassDense)
                     .border(1.dp, IrisColors.BorderSubtle, CircleShape)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -331,7 +402,7 @@ internal fun BoxScope.FullscreenTopRevealOverlay(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(16.dp)
+                .height(24.dp)
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
@@ -351,19 +422,26 @@ internal fun BoxScope.FullscreenTopRevealOverlay(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 6.dp)
+                    .heightIn(min = 44.dp)
                     .clip(CircleShape)
-                    .background(IrisColors.PillBg)
-                    .border(1.dp, IrisColors.BorderSubtle, CircleShape)
                     .clickable(onClick = onReveal)
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Mostra barra superiore",
-                    tint = IrisColors.TextSecondary,
-                    modifier = Modifier.size(16.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(IrisColors.OverlayGlass)
+                        .border(1.dp, IrisColors.BorderSubtle, CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Mostra barra superiore",
+                        tint = IrisColors.TextSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
     }

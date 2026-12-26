@@ -48,6 +48,17 @@ class AndroidPhotoStorage(
     ): Result<OpenedLocation> = withContext(Dispatchers.IO) {
         runCatching {
             takePersistablePermissionIfPossible(treeUri, persistPermission)
+            if (persistPermission) {
+                val keepUris = buildSet {
+                    if (treeUri.scheme == "content") add(treeUri)
+                    selectedTargetUri
+                        ?.takeIf { it.isNotBlank() && it != IrisConfig.LOCAL_SELEZIONATE_SENTINEL }
+                        ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                        ?.takeIf { it.scheme == "content" }
+                        ?.let(::add)
+                }
+                prunePersistedUriPermissions(keepUris)
+            }
             configRepository.setLastOpenedFolderUri(treeUri.toString())
 
             val posixDir = posix.resolveTreeUri(treeUri)
@@ -224,6 +235,21 @@ class AndroidPhotoStorage(
                         uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION,
                     )
+                }
+            }
+        }
+    }
+
+    fun prunePersistedUriPermissions(keepUris: Set<Uri>) {
+        runCatching {
+            val resolver = context.contentResolver
+            for (perm in resolver.persistedUriPermissions) {
+                if (perm.uri in keepUris) continue
+                var flags = 0
+                if (perm.isReadPermission) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                if (perm.isWritePermission) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                if (flags != 0) {
+                    runCatching { resolver.releasePersistableUriPermission(perm.uri, flags) }
                 }
             }
         }

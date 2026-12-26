@@ -51,10 +51,16 @@ In locale o in assenza delle variabili d'ambiente `IRIS_KEYSTORE_*`, `app/build.
 
 ## Flusso Auto-Updater In-App (`GitHubUpdater` + `ApkInstaller`)
 - Controllo automatico all'avvio (se `checkUpdatesOnStartup == true`) e manuale dal menu (`Controlla aggiornamenti`).
-- Query `GET https://api.github.com/repos/NewtonH725/iris-mobile/releases/latest` (timeout 5s).
-- Download streaming a blocchi da 64 KB (timeout 120s) in `cacheDir/updates/<apkAssetName>` (es. `iris-mobile-<versionName>-release.apk`).
-- **Verifica SHA-256 obbligatoria**: confronta lo SHA-256 reale con `<apkAssetName>.sha256`; in caso di mismatch o formato non valido elimina immediatamente l'APK.
-- Richiede consenso `REQUEST_INSTALL_PACKAGES` se mancante e avvia Package Installer via `FileProvider`.
+- Query `GET https://api.github.com/repos/NewtonH725/iris-mobile/releases/latest` (timeout 5s, risposta max 1 MB).
+- **Allowlist HTTPS & Redirect Validation**: `GitHubUpdater` accetta solo URL `https://` verso host GitHub ufficiali (`api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `github-releases.githubusercontent.com`) senza `userInfo`, validando manualmente ogni hop di redirect.
+- Download streaming a blocchi da 64 KB (timeout 120s, cap 200 MB) in `cacheDir/updates/<apkAssetName>` (es. `iris-mobile-<versionName>-release.apk`).
+- **Verifica SHA-256 obbligatoria**: confronta lo SHA-256 reale con `<apkAssetName>.sha256` (max 4 KB); in caso di mismatch o formato non valido elimina immediatamente l'APK.
+- **Verifica Firma & PackageName APK**: `ApkInstaller.verifyApkPackageAndSignature` verifica che `archiveInfo.packageName == context.packageName` e che il certificato di firma SHA-256 coincida con l'app installata prima di avviare il Package Installer via `FileProvider`.
+
+## Hardening & Sicurezza
+- Release build compilata con R8 (`isMinifyEnabled = true`, `isShrinkResources = true`); in CI (`CI=true`) la build release fallisce se il keystore di firma non è configurato.
+- Le GitHub Actions in `.github/workflows/release.yml` sono pinnate a commit SHA completi.
+- Rotazione automatica dei grant SAF (`prunePersistedUriPermissions`): quando si apre una nuova cartella o si cambia Target, i vecchi URI persistenti vengono revocati mantenendo solo cartella sorgente corrente e Target.
 
 ## Casi Limite
 - Non pubblicare mai un APK se `:app:lintDebug`, `:core-photo:test` o `:app:testDebugUnitTest` falliscono.
