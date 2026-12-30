@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -59,7 +58,6 @@ import androidx.compose.ui.unit.sp
 import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
 import io.github.newtonh725.irismobile.core.culling.TargetSyncState
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
-import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.ui.adaptive.LocalIrisLayout
 import io.github.newtonh725.irismobile.ui.state.GestureFeedback
 import io.github.newtonh725.irismobile.ui.state.GestureFeedbackKind
@@ -79,7 +77,6 @@ fun FloatingCullingDock(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     onRatingTap: (Int) -> Unit,
-    onTogglePick: (PickFlag) -> Unit,
     onTargetAction: () -> Unit,
     onTrash: () -> Unit,
     modifier: Modifier = Modifier,
@@ -166,17 +163,9 @@ fun FloatingCullingDock(
                 targetStatus = targetStatus,
                 starStripOpen = starStripOpen,
                 ultraCompact = ultraCompact,
-                onTogglePick = {
-                    bumpTimer()
-                    onTogglePick(PickFlag.PICKED)
-                },
                 onToggleStarStrip = {
                     bumpTimer()
                     setStarOpen(!starStripOpen)
-                },
-                onToggleReject = {
-                    bumpTimer()
-                    onTogglePick(PickFlag.REJECTED)
                 },
                 onTargetAction = {
                     bumpTimer()
@@ -203,7 +192,6 @@ private fun CompactDockPill(
     targetStatus: TargetAssetStatus,
     onClick: () -> Unit,
 ) {
-    val pick = asset.culling.pick
     val rating = asset.culling.rating
 
     Row(
@@ -217,30 +205,9 @@ private fun CompactDockPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        when (pick) {
-            PickFlag.PICKED -> Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = "Picked",
-                tint = IrisColors.PickedGreen,
-                modifier = Modifier.size(14.dp),
-            )
-            PickFlag.REJECTED -> Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Scartata",
-                tint = IrisColors.RejectedRed,
-                modifier = Modifier.size(14.dp),
-            )
-            PickFlag.NONE -> Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(IrisColors.TextSecondary.copy(alpha = 0.45f)),
-            )
-        }
-
         Icon(
             imageVector = if (rating > 0) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-            contentDescription = "Apri barra culling",
+            contentDescription = "Apri barra valutazione",
             tint = if (rating > 0) IrisColors.AccentYellow else IrisColors.TextSecondary,
             modifier = Modifier.size(16.dp),
         )
@@ -258,13 +225,13 @@ private fun CompactDockPill(
         when (targetStatus.state) {
             TargetSyncState.COPIED -> Icon(
                 imageVector = Icons.Rounded.CloudDone,
-                contentDescription = "In Target",
-                tint = IrisColors.TargetCyan,
+                contentDescription = "Backup eseguito",
+                tint = IrisColors.PickedGreen,
                 modifier = Modifier.size(14.dp),
             )
             TargetSyncState.QUEUED,
             TargetSyncState.COPYING -> CircularProgressIndicator(
-                color = IrisColors.TargetCyan,
+                color = IrisColors.PickedGreen,
                 strokeWidth = 1.6.dp,
                 modifier = Modifier.size(11.dp),
             )
@@ -292,14 +259,11 @@ private fun ExpandedDockCapsule(
     targetStatus: TargetAssetStatus,
     starStripOpen: Boolean,
     ultraCompact: Boolean,
-    onTogglePick: () -> Unit,
     onToggleStarStrip: () -> Unit,
-    onToggleReject: () -> Unit,
     onTargetAction: () -> Unit,
     onTrash: () -> Unit,
     onCollapse: () -> Unit,
 ) {
-    val pick = asset.culling.pick
     val rating = asset.culling.rating
     val actionSize = if (ultraCompact) 40.dp else 44.dp
     val spacing = if (ultraCompact) 4.dp else 6.dp
@@ -313,18 +277,7 @@ private fun ExpandedDockCapsule(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing),
     ) {
-        // 1. Pick
-        DockIconAction(
-            icon = Icons.Rounded.Check,
-            contentDescription = "Pick (P)",
-            tint = if (pick == PickFlag.PICKED) IrisColors.PickedText else IrisColors.PickedGreen,
-            containerColor = if (pick == PickFlag.PICKED) IrisColors.PickedGreen else IrisColors.SurfaceControl,
-            borderColor = if (pick == PickFlag.PICKED) IrisColors.PickedGreen else IrisColors.BorderSubtle,
-            buttonSize = actionSize,
-            onClick = onTogglePick,
-        )
-
-        // 2. Compact Star Selector trigger (★ or ★ 3)
+        // 1. Compact Star Selector trigger (★ or ★ 3)
         Row(
             modifier = Modifier
                 .heightIn(min = actionSize)
@@ -364,25 +317,14 @@ private fun ExpandedDockCapsule(
             }
         }
 
-        // 3. Scarta
-        DockIconAction(
-            icon = Icons.Rounded.Close,
-            contentDescription = "Scarta (X)",
-            tint = if (pick == PickFlag.REJECTED) Color.White else IrisColors.RejectedRed,
-            containerColor = if (pick == PickFlag.REJECTED) IrisColors.RejectedRed else IrisColors.SurfaceControl,
-            borderColor = if (pick == PickFlag.REJECTED) IrisColors.RejectedRed else IrisColors.BorderSubtle,
-            buttonSize = actionSize,
-            onClick = onToggleReject,
-        )
-
-        // 4. Target / Selezionate
+        // 2. Target / Backup
         DockTargetAction(
             targetStatus = targetStatus,
             buttonSize = actionSize,
             onClick = onTargetAction,
         )
 
-        // 5. Cestino (.iris_trash/)
+        // 3. Cestino (.iris_trash/)
         DockIconAction(
             icon = Icons.Rounded.DeleteOutline,
             contentDescription = "Sposta nel cestino (Canc)",
@@ -471,9 +413,9 @@ private fun DockTargetAction(
             DockIconAction(
                 icon = Icons.Rounded.CloudDone,
                 contentDescription = "In Target (tocca per rimuovere copia)",
-                tint = IrisColors.TargetText,
-                containerColor = IrisColors.TargetCyan,
-                borderColor = IrisColors.TargetCyan,
+                tint = IrisColors.PickedText,
+                containerColor = IrisColors.PickedGreen,
+                borderColor = IrisColors.PickedGreen,
                 buttonSize = buttonSize,
                 onClick = onClick,
             )
@@ -570,12 +512,6 @@ fun GestureFeedbackBadge(
                     fg = IrisColors.PickedGreen,
                     border = IrisColors.PickedGreen,
                     icon = Icons.Rounded.Check,
-                )
-                GestureFeedbackKind.REJECTED -> FeedbackVisual(
-                    bg = IrisColors.FeedbackRejectedBg,
-                    fg = IrisColors.RejectedRed,
-                    border = IrisColors.RejectedRed,
-                    icon = Icons.Rounded.Close,
                 )
                 GestureFeedbackKind.CLEARED -> FeedbackVisual(
                     bg = IrisColors.OverlayGlassDense,

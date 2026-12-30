@@ -36,7 +36,6 @@ enum class SnackbarAction {
 
 enum class GestureFeedbackKind {
     PICKED,
-    REJECTED,
     CLEARED,
 }
 
@@ -161,7 +160,7 @@ data class IrisUiState(
     val lastOpenedFolderUri: String? = null,
     val copyIncludeJpg: Boolean = true,
     val autoAdvanceOnPick: Boolean = false,
-    val quickCullMode: Boolean = false,
+    val evaluationMode: Boolean = false,
     val gestureFeedback: GestureFeedback? = null,
     val targetSyncByAssetId: Map<Long, TargetAssetStatus> = emptyMap(),
     val targetQueuePendingCount: Int = 0,

@@ -17,6 +17,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -126,24 +127,14 @@ class MainActivity : ComponentActivity() {
                     onSetCheckUpdatesOnStartup = viewModel::setCheckUpdatesOnStartup,
                     onToggleCopyIncludeJpg = viewModel::toggleCopyIncludeJpg,
                     onToggleAutoAdvance = viewModel::toggleAutoAdvanceOnPick,
-                    onToggleQuickCullMode = viewModel::toggleQuickCullMode,
+                    onToggleEvaluationMode = viewModel::toggleEvaluationMode,
+                    onBackupAsset = viewModel::toggleGridBackupForAsset,
+                    onBackupCurrent = viewModel::backupCurrentAsset,
+                    onRemoveCurrentBackup = viewModel::removeCurrentBackup,
                     onRatingTap = viewModel::setRating,
-                    onTogglePickFlag = viewModel::togglePickFlag,
-                    onVerticalSwipePick = { assetId ->
-                        viewModel.triggerVerticalCullGesture(assetId, io.github.newtonh725.irismobile.core.model.PickFlag.PICKED)
-                    },
-                    onVerticalSwipeReject = { assetId ->
-                        viewModel.triggerVerticalCullGesture(assetId, io.github.newtonh725.irismobile.core.model.PickFlag.REJECTED)
-                    },
-                    onClearPickFlag = viewModel::clearPickFlag,
+                    onVerticalSwipeBackup = viewModel::backupAssetToTarget,
+                    onVerticalSwipeRemoveBackup = viewModel::removeBackupFromTarget,
                     onTrashCurrent = viewModel::trashCurrentAsset,
-                    onSetRatingForAsset = viewModel::setRatingForAsset,
-                    onTogglePickFlagForAsset = viewModel::togglePickFlagForAsset,
-                    onClearPickFlagForAsset = viewModel::clearPickFlagForAsset,
-                    onTrashAssetById = viewModel::trashAssetById,
-                    onCopyAssetToSelected = viewModel::copyAssetToSelected,
-                    onMoveAssetToSelected = viewModel::moveAssetToSelected,
-                    onShareRawForAsset = { assetId -> shareRaw(assetId) },
                     onRequestEmptyTrash = viewModel::openEmptyTrashDialog,
                     onConfirmEmptyTrash = viewModel::confirmEmptyTrash,
                     onClearCache = viewModel::clearCache,
@@ -154,8 +145,6 @@ class MainActivity : ComponentActivity() {
                     onRetryFailedTargetCopies = viewModel::retryFailedTargetCopies,
                     onCopyCurrentToSelected = viewModel::copyCurrentToSelected,
                     onMoveCurrentToSelected = viewModel::moveCurrentToSelected,
-                    onBatchCopyPicked = viewModel::batchCopyPicked,
-                    onBatchMovePicked = viewModel::batchMovePicked,
                     onBatchCopyRating3Plus = viewModel::batchCopyRatingAtLeast3,
                     onShareRaw = { shareCurrentRaw() },
                     onUndo = viewModel::undo,
@@ -195,7 +184,30 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             val uri = intent.data ?: return
+            if (!isSafeIncomingUri(uri)) {
+                viewModel.showSnackbar("URI non valido o non consentito")
+                return
+            }
             viewModel.openSingleFile(uri)
+        }
+    }
+
+    private fun isSafeIncomingUri(uri: Uri): Boolean {
+        return when (uri.scheme?.lowercase()) {
+            "content" -> true
+            "file" -> {
+                val rawPath = uri.path ?: return false
+                val canonical = runCatching { File(rawPath).canonicalPath }.getOrNull() ?: return false
+                val privateRoots = listOfNotNull(
+                    runCatching { File(applicationInfo.dataDir).canonicalPath }.getOrNull(),
+                    runCatching { cacheDir.canonicalPath }.getOrNull(),
+                    runCatching { filesDir.canonicalPath }.getOrNull(),
+                )
+                privateRoots.none { root ->
+                    canonical == root || canonical.startsWith("$root/")
+                }
+            }
+            else -> false
         }
     }
 
@@ -221,10 +233,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun shareCurrentRaw() = shareRaw(assetId = null)
-
-    private fun shareRaw(assetId: Long?) {
-        val shareIntent = viewModel.buildShareRawIntent(assetId)
+    private fun shareCurrentRaw() {
+        val shareIntent = viewModel.buildShareRawIntent(null)
         if (shareIntent == null) {
             viewModel.showSnackbar("Nessun file condivisibile per questo scatto")
             return
@@ -248,7 +258,7 @@ class MainActivity : ComponentActivity() {
     private fun openAllFilesAccessSettings() {
         val packageIntent = Intent(
             Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-            Uri.parse("package:$packageName"),
+            "package:$packageName".toUri(),
         )
         runCatching { startActivity(packageIntent) }.onFailure {
             runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }

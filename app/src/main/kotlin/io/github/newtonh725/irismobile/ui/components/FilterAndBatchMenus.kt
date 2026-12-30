@@ -93,8 +93,6 @@ fun FilterMenuButton(
     val isActive = filterMode != FilterMode.ALL
     val items = listOf(
         FilterMode.ALL to "Tutte",
-        FilterMode.PICKED_ONLY to "Solo Picked",
-        FilterMode.HIDE_REJECTED to "Nascondi Scartate",
         FilterMode.MIN_RATING_1 to "★ ≥ 1",
         FilterMode.MIN_RATING_3 to "★ ≥ 3",
         FilterMode.RATING_5 to "★ = 5",
@@ -199,7 +197,7 @@ fun OverflowMenuButton(
     canUndo: Boolean,
     hasCurrentAsset: Boolean,
     sortOrder: SortOrder,
-    quickCullMode: Boolean,
+    evaluationMode: Boolean,
     selectedTargetDisplay: String,
     hasCustomTarget: Boolean,
     isCurrentBackedUp: Boolean,
@@ -214,13 +212,11 @@ fun OverflowMenuButton(
     onMoveCurrent: () -> Unit,
     onRequestRemoveCurrentFromTarget: () -> Unit,
     onRetryFailedTargetCopies: () -> Unit,
-    onBatchCopyPicked: () -> Unit,
-    onBatchMovePicked: () -> Unit,
     onBatchCopyRating3Plus: () -> Unit,
     onShareRaw: () -> Unit,
     onUndo: () -> Unit,
     onSortOrderChange: (SortOrder) -> Unit,
-    onToggleQuickCullMode: () -> Unit,
+    onToggleEvaluationMode: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onOpenDialog: (ActiveDialog) -> Unit,
     isPhone: Boolean = false,
@@ -357,28 +353,16 @@ fun OverflowMenuButton(
                         onMoveCurrent()
                     },
                 )
-                HorizontalDivider(color = IrisColors.BorderSubtle)
-                DropdownMenuItem(
-                    text = { Text("Copia tutte le Picked", color = IrisColors.PickedGreen) },
-                    onClick = {
-                        expanded = false
-                        onBatchCopyPicked()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Sposta tutte le Picked", color = IrisColors.PickedGreen) },
-                    onClick = {
-                        expanded = false
-                        onBatchMovePicked()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Copia foto con ★ ≥ 3", color = IrisColors.AccentYellow) },
-                    onClick = {
-                        expanded = false
-                        onBatchCopyRating3Plus()
-                    },
-                )
+                if (evaluationMode) {
+                    HorizontalDivider(color = IrisColors.BorderSubtle)
+                    DropdownMenuItem(
+                        text = { Text("Copia foto con ★ ≥ 3", color = IrisColors.AccentYellow) },
+                        onClick = {
+                            expanded = false
+                            onBatchCopyRating3Plus()
+                        },
+                    )
+                }
                 return@DropdownMenu
             }
 
@@ -403,7 +387,7 @@ fun OverflowMenuButton(
                     onOpenSinglePhoto()
                 },
             )
-            if (isPhone && !quickCullMode) {
+            if (isPhone) {
                 DropdownMenuItem(
                     text = { MenuItemLabel("EXIF & Istogramma", "I", hasHardwareKeyboard) },
                     leadingIcon = {
@@ -463,20 +447,29 @@ fun OverflowMenuButton(
 
             // Section 2: View & Sort
             DropdownMenuItem(
-                text = { MenuItemLabel("Modalità Quick Cull", "Q", hasHardwareKeyboard) },
+                text = {
+                    Column {
+                        Text("Modalità valutativa", color = IrisColors.TextPrimary)
+                        Text(
+                            text = "Stelle 0..5 e generazione sidecar .xmp",
+                            color = IrisColors.TextSecondary,
+                            fontSize = 11.sp,
+                        )
+                    }
+                },
                 leadingIcon = {
                     Icon(
-                        imageVector = if (quickCullMode) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        imageVector = if (evaluationMode) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
                         contentDescription = null,
-                        tint = if (quickCullMode) IrisColors.AccentYellow else IrisColors.TextSecondary,
+                        tint = if (evaluationMode) IrisColors.AccentYellow else IrisColors.TextSecondary,
                     )
                 },
                 onClick = {
                     expanded = false
-                    onToggleQuickCullMode()
+                    onToggleEvaluationMode()
                 },
             )
-            if (viewMode == ViewMode.SINGLE && !quickCullMode) {
+            if (viewMode == ViewMode.SINGLE) {
                 DropdownMenuItem(
                     text = { MenuItemLabel("Mostra Filmstrip", "B", hasHardwareKeyboard) },
                     leadingIcon = {

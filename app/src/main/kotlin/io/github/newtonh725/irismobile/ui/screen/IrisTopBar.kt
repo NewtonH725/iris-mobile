@@ -70,7 +70,6 @@ internal fun IrisTopBar(
     val asset = state.currentAsset
     val isZoomedInSingle = asset != null &&
         state.viewMode == ViewMode.SINGLE &&
-        !state.quickCullMode &&
         !canvasController.isFitMode
 
     Row(
@@ -146,8 +145,7 @@ internal fun IrisTopBar(
                 softWrap = false,
             )
 
-            val showFormatBadge = !(state.viewMode == ViewMode.GRID && state.folderTitle != null && profile.isPhone) &&
-                !(profile.isPhone && isZoomedInSingle && state.quickCullMode)
+            val showFormatBadge = !(state.viewMode == ViewMode.GRID && state.folderTitle != null && profile.isPhone)
             val formatAsset = asset?.takeIf { showFormatBadge }
             if (formatAsset != null) {
                 IrisFormatBadge(kind = formatAsset.kind, compact = profile.isPhone)
@@ -158,31 +156,6 @@ internal fun IrisTopBar(
                     controller = canvasController,
                     onToggleFitOneToOne = { canvasController.toggleFitAndOneToOne() },
                 )
-            }
-
-            if (state.quickCullMode) {
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 44.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = callbacks.onToggleQuickCullMode),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(IrisColors.AccentYellow)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Quick",
-                            color = IrisColors.OnAccent,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
             }
 
             if (state.targetQueuePendingCount > 0) {
@@ -242,7 +215,7 @@ internal fun IrisTopBar(
                 }
             }
 
-            if (profile.isTablet && !state.quickCullMode) {
+            if (profile.isTablet) {
                 IconButton(onClick = callbacks.onToggleExifPanel) {
                     Icon(
                         imageVector = Icons.Rounded.Info,
@@ -260,19 +233,21 @@ internal fun IrisTopBar(
                 )
             }
 
-            FilterMenuButton(
-                filterMode = state.filterMode,
-                counts = state.filterCounts,
-                onSelectFilter = callbacks.onFilterModeChange,
-                compact = profile.isPhone,
-            )
+            if (state.evaluationMode) {
+                FilterMenuButton(
+                    filterMode = state.filterMode,
+                    counts = state.filterCounts,
+                    onSelectFilter = callbacks.onFilterModeChange,
+                    compact = profile.isPhone,
+                )
+            }
 
             OverflowMenuButton(
                 storageBackendLabel = state.storageBackendLabel,
                 canUndo = state.canUndo,
                 hasCurrentAsset = asset != null,
                 sortOrder = state.sortOrder,
-                quickCullMode = state.quickCullMode,
+                evaluationMode = state.evaluationMode,
                 selectedTargetDisplay = state.selectedTargetDisplay,
                 hasCustomTarget = state.selectedTargetUri != null,
                 isCurrentBackedUp = state.currentTargetStatus.isBackedUp,
@@ -289,13 +264,11 @@ internal fun IrisTopBar(
                     state.currentAsset?.let { callbacks.onRequestRemoveTargetCopy(it.id) }
                 },
                 onRetryFailedTargetCopies = callbacks.onRetryFailedTargetCopies,
-                onBatchCopyPicked = callbacks.onBatchCopyPicked,
-                onBatchMovePicked = callbacks.onBatchMovePicked,
                 onBatchCopyRating3Plus = callbacks.onBatchCopyRating3Plus,
                 onShareRaw = callbacks.onShareRaw,
                 onUndo = callbacks.onUndo,
                 onSortOrderChange = callbacks.onSortOrderChange,
-                onToggleQuickCullMode = callbacks.onToggleQuickCullMode,
+                onToggleEvaluationMode = callbacks.onToggleEvaluationMode,
                 onCheckForUpdates = callbacks.onCheckForUpdates,
                 onOpenDialog = callbacks.onOpenDialog,
                 isPhone = profile.isPhone,

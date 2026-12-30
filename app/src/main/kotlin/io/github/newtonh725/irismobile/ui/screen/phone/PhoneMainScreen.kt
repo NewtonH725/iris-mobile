@@ -68,7 +68,7 @@ fun BoxScope.PhoneMainScreen(
         )
     }
 
-    if (!state.quickCullMode && state.showExifPanel) {
+    if (state.showExifPanel) {
         ExifBottomSheet(
             asset = state.currentAsset,
             decodedPhoto = state.currentPhoto,

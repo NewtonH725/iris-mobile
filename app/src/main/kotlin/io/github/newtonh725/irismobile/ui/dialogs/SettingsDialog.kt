@@ -116,10 +116,10 @@ fun SettingsDialog(
                         .padding(horizontal = 20.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    SettingsSectionTitle("Flusso Culling & Target")
+                    SettingsSectionTitle("Flusso Backup & Target")
                     SettingsSwitchRow(
-                        title = "Auto-Advance dopo Pick",
-                        subtitle = "Passa automaticamente allo scatto successivo dopo Pick (Shift+A)",
+                        title = "Auto-Advance dopo Backup",
+                        subtitle = "Passa automaticamente allo scatto successivo dopo il backup (Shift+A)",
                         checked = autoAdvanceOnPick,
                         onCheckedChange = { onToggleAutoAdvance() },
                     )

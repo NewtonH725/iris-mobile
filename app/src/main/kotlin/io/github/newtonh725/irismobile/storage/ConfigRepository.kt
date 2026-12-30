@@ -22,7 +22,7 @@ data class IrisConfig(
     val lastOpenedFolderUri: String? = null,
     val copyIncludeJpg: Boolean = true,
     val autoAdvanceOnPick: Boolean = false,
-    val quickCullMode: Boolean = false,
+    val evaluationMode: Boolean = false,
 ) {
     companion object {
         const val MIN_GRID_THUMB_DP = 140
@@ -37,7 +37,7 @@ data class IrisConfig(
 
 /**
  * Single DataStore<Preferences> repository persisting all desktop-equivalent Iris settings
- * plus mobile touch-rail, target sync options, quick cull, and last-opened folder state.
+ * plus mobile touch-rail, target sync options, evaluation mode, and last-opened folder state.
  */
 class ConfigRepository(private val context: Context) {
     val configFlow: Flow<IrisConfig> = context.irisConfigDataStore.data.map { prefs ->
@@ -54,7 +54,7 @@ class ConfigRepository(private val context: Context) {
             lastOpenedFolderUri = prefs[KEY_LAST_TREE_URI]?.takeIf { it.isNotBlank() },
             copyIncludeJpg = prefs[KEY_COPY_INCLUDE_JPG] ?: true,
             autoAdvanceOnPick = prefs[KEY_AUTO_ADVANCE_ON_PICK] ?: false,
-            quickCullMode = prefs[KEY_QUICK_CULL_MODE] ?: false,
+            evaluationMode = prefs[KEY_EVALUATION_MODE] ?: false,
         )
     }
 
@@ -106,8 +106,8 @@ class ConfigRepository(private val context: Context) {
         context.irisConfigDataStore.edit { it[KEY_AUTO_ADVANCE_ON_PICK] = enabled }
     }
 
-    suspend fun setQuickCullMode(enabled: Boolean) {
-        context.irisConfigDataStore.edit { it[KEY_QUICK_CULL_MODE] = enabled }
+    suspend fun setEvaluationMode(enabled: Boolean) {
+        context.irisConfigDataStore.edit { it[KEY_EVALUATION_MODE] = enabled }
     }
 
     private companion object {
@@ -121,6 +121,6 @@ class ConfigRepository(private val context: Context) {
         private val KEY_LAST_TREE_URI = stringPreferencesKey("last_tree_uri")
         private val KEY_COPY_INCLUDE_JPG = booleanPreferencesKey("copy_include_jpg")
         private val KEY_AUTO_ADVANCE_ON_PICK = booleanPreferencesKey("auto_advance_on_pick")
-        private val KEY_QUICK_CULL_MODE = booleanPreferencesKey("quick_cull_mode")
+        private val KEY_EVALUATION_MODE = booleanPreferencesKey("evaluation_mode")
     }
 }

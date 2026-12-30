@@ -8,7 +8,6 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.ui.state.ActiveDialog
 import io.github.newtonh725.irismobile.ui.state.IrisUiState
 import io.github.newtonh725.irismobile.ui.state.ViewMode
@@ -29,12 +28,11 @@ interface IrisShortcutActions {
     fun toggleFullscreen()
     fun handleEscape(): Boolean
     fun adjustGridThumbSize(deltaDp: Int)
-    fun togglePickFlag(flag: PickFlag)
-    fun clearPickFlag()
+    fun backupCurrentAsset()
+    fun removeCurrentBackup()
     fun setRating(rating: Int)
     fun trashCurrentAsset()
     fun requestRemoveCurrentFromTarget()
-    fun toggleQuickCullMode()
     fun toggleAutoAdvance()
     fun copyCurrentToSelected()
     fun moveCurrentToSelected()
@@ -126,11 +124,15 @@ fun handleIrisKeyEvent(
             actions.requestRemoveCurrentFromTarget()
             true
         }
-        event.key == Key.Q -> {
-            actions.toggleQuickCullMode()
+        event.key == Key.Spacebar -> {
+            actions.backupCurrentAsset()
             true
         }
-        event.key == Key.DirectionRight || event.key == Key.PageDown || event.key == Key.Spacebar -> {
+        event.key == Key.Backspace -> {
+            actions.removeCurrentBackup()
+            true
+        }
+        event.key == Key.DirectionRight || event.key == Key.PageDown -> {
             actions.nextPhoto()
             true
         }
@@ -185,41 +187,53 @@ fun handleIrisKeyEvent(
                 false
             }
         }
-        event.key == Key.P -> {
-            actions.togglePickFlag(PickFlag.PICKED)
-            true
-        }
-        event.key == Key.X -> {
-            actions.togglePickFlag(PickFlag.REJECTED)
-            true
-        }
-        event.key == Key.U -> {
-            actions.clearPickFlag()
-            true
-        }
         event.key == Key.Zero || event.key == Key.NumPad0 -> {
-            actions.setRating(0)
-            true
+            if (state.evaluationMode) {
+                actions.setRating(0)
+                true
+            } else {
+                false
+            }
         }
         event.key == Key.One || event.key == Key.NumPad1 -> {
-            actions.setRating(1)
-            true
+            if (state.evaluationMode) {
+                actions.setRating(1)
+                true
+            } else {
+                false
+            }
         }
         event.key == Key.Two || event.key == Key.NumPad2 -> {
-            actions.setRating(2)
-            true
+            if (state.evaluationMode) {
+                actions.setRating(2)
+                true
+            } else {
+                false
+            }
         }
         event.key == Key.Three || event.key == Key.NumPad3 -> {
-            actions.setRating(3)
-            true
+            if (state.evaluationMode) {
+                actions.setRating(3)
+                true
+            } else {
+                false
+            }
         }
         event.key == Key.Four || event.key == Key.NumPad4 -> {
-            actions.setRating(4)
-            true
+            if (state.evaluationMode) {
+                actions.setRating(4)
+                true
+            } else {
+                false
+            }
         }
         event.key == Key.Five || event.key == Key.NumPad5 -> {
-            actions.setRating(5)
-            true
+            if (state.evaluationMode) {
+                actions.setRating(5)
+                true
+            } else {
+                false
+            }
         }
         event.key == Key.Delete -> {
             actions.trashCurrentAsset()

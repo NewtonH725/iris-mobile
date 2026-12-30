@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
@@ -102,14 +103,9 @@ internal fun IrisUnifiedWorkspace(
                     onOpenSingle = callbacks.onOpenSingleFromGrid,
                     onRequestRemoveFromTarget = callbacks.onRequestRemoveTargetCopy,
                     compact = profile.isPhone,
+                    evaluationMode = state.evaluationMode,
                     fixedColumns = if (profile.isPhone) state.phoneGridColumns else null,
-                    onTogglePickForAsset = callbacks.onTogglePickFlagForAsset,
-                    onClearPickForAsset = callbacks.onClearPickFlagForAsset,
-                    onSetRatingForAsset = callbacks.onSetRatingForAsset,
-                    onCopyAssetToSelected = callbacks.onCopyAssetToSelected,
-                    onMoveAssetToSelected = callbacks.onMoveAssetToSelected,
-                    onShareAsset = callbacks.onShareRawForAsset,
-                    onTrashAsset = callbacks.onTrashAssetById,
+                    onBackupAsset = callbacks.onBackupAsset,
                 )
             }
 
@@ -147,8 +143,8 @@ internal fun IrisUnifiedWorkspace(
                                 callbacks.onSingleCanvasTapInFit()
                             }
                         },
-                        onSwipeUpPick = callbacks.onVerticalSwipePick,
-                        onSwipeDownReject = callbacks.onVerticalSwipeReject,
+                        onSwipeUpBackup = callbacks.onVerticalSwipeBackup,
+                        onSwipeDownRemoveBackup = callbacks.onVerticalSwipeRemoveBackup,
                         onUserInteraction = callbacks.onUserInteraction,
                     )
 
@@ -224,15 +220,65 @@ internal fun IrisUnifiedWorkspace(
                         }
                     }
 
-                    // Transient vertical-swipe feedback badge (700 ms auto-dismiss)
-                    GestureFeedbackBadge(
-                        feedback = state.gestureFeedback,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
+                    // Top green backup badge when filmstrip is hidden in Single View
+                    val filmstripContainerShown = showBottomOverlays && !isSinglePhotoSession
+                    val filmstripVisible = filmstripContainerShown && state.filmstripOpen
+                    val currentTargetStatus = currentAsset?.let { state.targetStatusFor(it.id) }
+                    AnimatedVisibility(
+                        visible = !filmstripVisible &&
+                            currentAsset != null &&
+                            currentTargetStatus != null &&
+                            (currentTargetStatus.isBackedUp || currentTargetStatus.isPending),
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = if (showTopBar) 56.dp else 8.dp),
+                    ) {
+                        if (currentTargetStatus != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(IrisColors.FeedbackPickedBg)
+                                    .border(1.dp, IrisColors.PickedGreen, CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (currentTargetStatus.isPending) {
+                                    CircularProgressIndicator(
+                                        color = IrisColors.PickedGreen,
+                                        strokeWidth = 1.6.dp,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        text = "Backup…",
+                                        color = IrisColors.PickedGreen,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CloudDone,
+                                        contentDescription = "Backup eseguito",
+                                        tint = IrisColors.PickedGreen,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = "Backup",
+                                        color = IrisColors.PickedGreen,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     // Collapsible Filmstrip with top/bottom drag+tap handle (auto-hidden on single file)
                     IrisFilmstrip(
-                        showContainer = !state.quickCullMode && showBottomOverlays && !isSinglePhotoSession,
+                        showContainer = filmstripContainerShown,
                         expanded = state.filmstripOpen,
                         assets = state.filteredAssets,
                         targetSyncByAssetId = state.targetSyncByAssetId,
@@ -242,13 +288,14 @@ internal fun IrisUnifiedWorkspace(
                         onSelectIndex = callbacks.onSelectIndex,
                         onSetExpanded = callbacks.onSetFilmstripOpen,
                         compact = profile.isPhone,
+                        evaluationMode = state.evaluationMode,
                         cacheGeneration = state.cacheGeneration,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
 
-                    // Unified Floating Expandable Culling Dock
+                    // Unified Floating Expandable Culling Dock (visible in evaluationMode)
                     val targetDockBottom = when {
-                        state.quickCullMode || isSinglePhotoSession -> 14.dp
+                        isSinglePhotoSession -> 14.dp
                         state.filmstripOpen -> {
                             val stripH = IrisFilmstripMetrics.stripHeightFor(profile)
                             stripH + IrisFilmstripMetrics.HANDLE_OPEN_HEIGHT + 10.dp
@@ -276,10 +323,9 @@ internal fun IrisUnifiedWorkspace(
 
                     // Quick EXIF summary chip on bottom-left (Single View, when EXIF panel is closed)
                     val exifSummary = decoded?.exif?.formatExifPill().orEmpty()
-                    val showQuickExifChip = !state.quickCullMode &&
-                        showBottomOverlays &&
+                    val showQuickExifChip = showBottomOverlays &&
                         !(profile.useExifSidebar && state.showExifPanel) &&
-                        !(profile.isPhone && dockExpanded) &&
+                        !(profile.isPhone && state.evaluationMode && dockExpanded) &&
                         exifSummary.isNotBlank()
 
                     AnimatedVisibility(
@@ -326,7 +372,7 @@ internal fun IrisUnifiedWorkspace(
                     }
 
                     AnimatedVisibility(
-                        visible = state.showCullingPill && showBottomOverlays && currentAsset != null,
+                        visible = state.evaluationMode && state.showCullingPill && showBottomOverlays && currentAsset != null,
                         enter = fadeIn(),
                         exit = fadeOut(),
                         modifier = Modifier
@@ -345,7 +391,6 @@ internal fun IrisUnifiedWorkspace(
                                     onExpandedChange = onDockExpandedChange,
                                     onStarStripOpenChange = onStarStripOpenChange,
                                     onRatingTap = callbacks.onRatingTap,
-                                    onTogglePick = callbacks.onTogglePickFlag,
                                     onTargetAction = callbacks.onTargetActionForCurrent,
                                     onTrash = callbacks.onTrashCurrent,
                                     modifier = Modifier.align(
@@ -358,6 +403,12 @@ internal fun IrisUnifiedWorkspace(
                 }
             }
         }
+
+        // Transient backup/removal feedback badge (shared by Single View & Grid View)
+        GestureFeedbackBadge(
+            feedback = state.gestureFeedback,
+            modifier = Modifier.align(Alignment.Center),
+        )
 
         if (state.isScanning || state.isDecodingSlow || state.isBatchRunning) {
             val statusLabel = when {

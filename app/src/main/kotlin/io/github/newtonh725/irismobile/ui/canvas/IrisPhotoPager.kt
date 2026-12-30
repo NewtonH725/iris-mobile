@@ -19,13 +19,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
-import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.decoder.AndroidImageDecoder
 import io.github.newtonh725.irismobile.decoder.DecodedPhoto
-import io.github.newtonh725.irismobile.ui.theme.IrisColors
 import kotlin.math.abs
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -49,8 +46,8 @@ fun IrisPhotoPager(
     onPageChanged: (Int) -> Unit,
     onPageSettled: (Int) -> Unit,
     onSingleTapInFit: () -> Unit,
-    onSwipeUpPick: (Long) -> Unit,
-    onSwipeDownReject: (Long) -> Unit,
+    onSwipeUpBackup: (Long) -> Unit,
+    onSwipeDownRemoveBackup: (Long) -> Unit,
     onUserInteraction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -183,11 +180,8 @@ fun IrisPhotoPager(
             }
         }
 
-        val isRejected = asset.culling.pick == PickFlag.REJECTED
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(if (isRejected) IrisColors.RejectedAlpha else 1f),
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             if (directOrCached != null) {
@@ -196,8 +190,8 @@ fun IrisPhotoPager(
                     bitmap = directOrCached.bitmap,
                     controller = pageController,
                     onSingleTapInFit = onSingleTapInFit,
-                    onVerticalSwipeUp = { onSwipeUpPick(asset.id) },
-                    onVerticalSwipeDown = { onSwipeDownReject(asset.id) },
+                    onVerticalSwipeUp = { onSwipeUpBackup(asset.id) },
+                    onVerticalSwipeDown = { onSwipeDownRemoveBackup(asset.id) },
                     isPagerScrolling = { pagerState.isScrollInProgress },
                     onUserInteraction = onUserInteraction,
                     isProgressivePlaceholder = false,
@@ -228,8 +222,8 @@ fun IrisPhotoPager(
                         bitmap = thumb,
                         controller = pageController,
                         onSingleTapInFit = onSingleTapInFit,
-                        onVerticalSwipeUp = { onSwipeUpPick(asset.id) },
-                        onVerticalSwipeDown = { onSwipeDownReject(asset.id) },
+                        onVerticalSwipeUp = { onSwipeUpBackup(asset.id) },
+                        onVerticalSwipeDown = { onSwipeDownRemoveBackup(asset.id) },
                         isPagerScrolling = { pagerState.isScrollInProgress },
                         onUserInteraction = onUserInteraction,
                         isProgressivePlaceholder = true,

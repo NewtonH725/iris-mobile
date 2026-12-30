@@ -21,14 +21,18 @@ internal object PhoneLayoutMetrics {
 
         val isSinglePhotoSession = state.allAssets.size == 1 && !state.isScanning
         val dockBase = when {
-            state.quickCullMode || isSinglePhotoSession -> 14.dp
+            isSinglePhotoSession -> 14.dp
             state.filmstripOpen -> {
                 val stripH = IrisFilmstripMetrics.stripHeightFor(profile)
                 stripH + IrisFilmstripMetrics.HANDLE_OPEN_HEIGHT + 10.dp
             }
             else -> IrisFilmstripMetrics.HANDLE_CLOSED_HEIGHT + 10.dp
         }
-        val extraDockHeight = if (dockExpanded && starStripOpen) 114.dp else 60.dp
+        val extraDockHeight = when {
+            !state.evaluationMode -> 0.dp
+            dockExpanded && starStripOpen -> 114.dp
+            else -> 60.dp
+        }
         return dockBase + extraDockHeight
     }
 }

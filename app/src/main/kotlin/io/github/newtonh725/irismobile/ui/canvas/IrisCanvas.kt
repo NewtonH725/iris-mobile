@@ -300,12 +300,12 @@ fun IrisCanvas(
     bitmap: Bitmap,
     controller: IrisCanvasController,
     onSingleTapInFit: () -> Unit,
+    modifier: Modifier = Modifier,
     onVerticalSwipeUp: () -> Unit = {},
     onVerticalSwipeDown: () -> Unit = {},
     isPagerScrolling: () -> Boolean = { false },
     onUserInteraction: () -> Unit = {},
     isProgressivePlaceholder: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
     if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
     val imageBitmap: ImageBitmap = remember(bitmap) { bitmap.asImageBitmap() }

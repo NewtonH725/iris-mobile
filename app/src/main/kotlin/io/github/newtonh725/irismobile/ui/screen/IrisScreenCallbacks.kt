@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.Immutable
 import io.github.newtonh725.irismobile.core.model.FilterMode
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
-import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.core.model.SortOrder
 import io.github.newtonh725.irismobile.decoder.DecodedPhoto
 import io.github.newtonh725.irismobile.ui.state.ActiveDialog
@@ -53,20 +52,14 @@ data class IrisScreenCallbacks(
     val onSetCheckUpdatesOnStartup: (Boolean) -> Unit,
     val onToggleCopyIncludeJpg: () -> Unit,
     val onToggleAutoAdvance: () -> Unit,
-    val onToggleQuickCullMode: () -> Unit,
+    val onToggleEvaluationMode: () -> Unit,
+    val onBackupAsset: (Long) -> Unit,
+    val onBackupCurrent: () -> Unit,
+    val onRemoveCurrentBackup: () -> Unit,
     val onRatingTap: (Int) -> Unit,
-    val onTogglePickFlag: (PickFlag) -> Unit,
-    val onVerticalSwipePick: (Long) -> Unit,
-    val onVerticalSwipeReject: (Long) -> Unit,
-    val onClearPickFlag: () -> Unit,
+    val onVerticalSwipeBackup: (Long) -> Unit,
+    val onVerticalSwipeRemoveBackup: (Long) -> Unit,
     val onTrashCurrent: () -> Unit,
-    val onSetRatingForAsset: (Long, Int) -> Unit,
-    val onTogglePickFlagForAsset: (Long, PickFlag) -> Unit,
-    val onClearPickFlagForAsset: (Long) -> Unit,
-    val onTrashAssetById: (Long) -> Unit,
-    val onCopyAssetToSelected: (Long) -> Unit,
-    val onMoveAssetToSelected: (Long) -> Unit,
-    val onShareRawForAsset: (Long) -> Unit,
     val onRequestEmptyTrash: () -> Unit,
     val onConfirmEmptyTrash: () -> Unit,
     val onClearCache: () -> Unit,
@@ -77,8 +70,6 @@ data class IrisScreenCallbacks(
     val onRetryFailedTargetCopies: () -> Unit,
     val onCopyCurrentToSelected: () -> Unit,
     val onMoveCurrentToSelected: () -> Unit,
-    val onBatchCopyPicked: () -> Unit,
-    val onBatchMovePicked: () -> Unit,
     val onBatchCopyRating3Plus: () -> Unit,
     val onShareRaw: () -> Unit,
     val onUndo: () -> Unit,

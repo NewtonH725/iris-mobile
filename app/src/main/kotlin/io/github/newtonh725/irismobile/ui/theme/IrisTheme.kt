@@ -20,12 +20,10 @@ object IrisColors {
     val GuideSidebarBg = SurfacePanel
     val SurfaceCard = Color(0xFF1E1E22)
     val SurfaceControl = Color(0xFF28282E)
-    val SurfaceSubtle = Color(0xFF161618)
     val HistogramBg = Color(0xFF141416)
 
     // Glass & Scrims
     val OverlayGlass = Color(0xE01C1C1E)
-    val PillBg = OverlayGlass
     val OverlayGlassDense = Color(0xF01C1C1E)
     val ScrimTopStart = Color(0xCC121212)
     val ScrimTopMid = Color(0x66121212)
@@ -34,7 +32,6 @@ object IrisColors {
     // Accents & Semantics
     val AccentYellow = Color(0xFFFFC107)
     val AccentHover = Color(0xFFFFB300)
-    val AccentPressed = Color(0xFFFFA000)
     val OnAccent = Color(0xFF121212)
 
     val PickedGreen = Color(0xFF22C55E)
@@ -42,11 +39,8 @@ object IrisColors {
     val FeedbackPickedBg = Color(0xEE112D1E)
 
     val TargetCyan = Color(0xFF38BDF8)
-    val TargetText = Color(0xFF082F49)
 
     val RejectedRed = Color(0xFFEF4444)
-    val FeedbackRejectedBg = Color(0xEE381215)
-    const val RejectedAlpha = 0.45f
 
     // Unified Format Badges (fg, bg, border)
     val BadgeRawPlusJpgText = Color(0xFF93C5FD)
@@ -70,9 +64,7 @@ object IrisColors {
     // Text & Borders
     val TextPrimary = Color(0xFFF4F4F5)
     val TextSecondary = Color(0xFFA1A1AA)
-    val TextMuted = Color(0xFF71717A)
     val BorderSubtle = Color(0xFFFFFFFF).copy(alpha = 0.12f)
-    val BorderStrong = Color(0xFFFFFFFF).copy(alpha = 0.22f)
 }
 
 object IrisTextStyles {

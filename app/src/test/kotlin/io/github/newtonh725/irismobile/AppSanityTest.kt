@@ -4,6 +4,7 @@ import io.github.newtonh725.irismobile.core.model.AssetKind
 import io.github.newtonh725.irismobile.core.model.CullingMetadata
 import io.github.newtonh725.irismobile.core.model.FilterMode
 import io.github.newtonh725.irismobile.core.model.PickFlag
+import io.github.newtonh725.irismobile.core.xmp.XmpCodec
 import io.github.newtonh725.irismobile.decoder.AndroidImageDecoder
 import io.github.newtonh725.irismobile.storage.IrisConfig
 import io.github.newtonh725.irismobile.ui.adaptive.IrisLayoutProfile
@@ -15,6 +16,7 @@ import io.github.newtonh725.irismobile.ui.state.GestureFeedback
 import io.github.newtonh725.irismobile.ui.state.GestureFeedbackKind
 import io.github.newtonh725.irismobile.ui.state.IrisUiState
 import io.github.newtonh725.irismobile.ui.state.ViewMode
+import io.github.newtonh725.irismobile.updater.GitHubUpdater
 import io.github.newtonh725.irismobile.updater.ReleaseInfo
 import kotlin.math.max
 import org.junit.Assert.assertEquals
@@ -156,35 +158,55 @@ class AppSanityTest {
     @Test
     fun filmstripOpenByDefaultAndUnifiedSnackbarOffsetsClearDock() {
         assertTrue(IrisConfig().filmstripOpen)
+        assertFalse(IrisConfig().evaluationMode)
         val defaultState = IrisUiState()
         assertTrue(defaultState.filmstripOpen)
+        assertFalse(defaultState.evaluationMode)
         val loadedState = defaultState.copy(isScanning = true)
+        val evalState = loadedState.copy(evaluationMode = true)
 
         val phoneProfile = IrisLayoutProfile.resolve(412f, 915f)
         val tabletProfile = IrisLayoutProfile.resolve(1352f, 846f)
 
-        val phoneOpen = PhoneLayoutMetrics.snackbarBottomPadding(loadedState, phoneProfile)
+        val phoneDefault = PhoneLayoutMetrics.snackbarBottomPadding(loadedState, phoneProfile)
+        val phoneEvalOpen = PhoneLayoutMetrics.snackbarBottomPadding(evalState, phoneProfile)
         val phoneOpenWithStarStrip = PhoneLayoutMetrics.snackbarBottomPadding(
-            loadedState,
+            evalState,
             phoneProfile,
             dockExpanded = true,
             starStripOpen = true,
         )
         val phoneLandscapeProfile = IrisLayoutProfile.resolve(915f, 412f)
-        val phoneLandscapeOpen = PhoneLayoutMetrics.snackbarBottomPadding(loadedState, phoneLandscapeProfile)
-        val tabletOpen = PhoneLayoutMetrics.snackbarBottomPadding(loadedState, tabletProfile)
-        val phoneClosed = PhoneLayoutMetrics.snackbarBottomPadding(loadedState.copy(filmstripOpen = false), phoneProfile)
-        val quickCull = PhoneLayoutMetrics.snackbarBottomPadding(loadedState.copy(quickCullMode = true), phoneProfile)
+        val phoneLandscapeOpen = PhoneLayoutMetrics.snackbarBottomPadding(evalState, phoneLandscapeProfile)
+        val tabletOpen = PhoneLayoutMetrics.snackbarBottomPadding(evalState, tabletProfile)
+        val phoneClosed = PhoneLayoutMetrics.snackbarBottomPadding(evalState.copy(filmstripOpen = false), phoneProfile)
         val gridMode = PhoneLayoutMetrics.snackbarBottomPadding(loadedState.copy(viewMode = ViewMode.GRID), phoneProfile)
 
-        assertTrue(tabletOpen > phoneOpen)
-        assertTrue(phoneOpenWithStarStrip > phoneOpen)
-        assertTrue(phoneOpen > phoneLandscapeOpen)
-        assertTrue(phoneOpen > phoneClosed)
-        assertTrue(phoneClosed > quickCull)
+        assertTrue(phoneEvalOpen > phoneDefault)
+        assertTrue(tabletOpen > phoneEvalOpen)
+        assertTrue(phoneOpenWithStarStrip > phoneEvalOpen)
+        assertTrue(phoneEvalOpen > phoneLandscapeOpen)
+        assertTrue(phoneEvalOpen > phoneClosed)
         assertEquals(20f, gridMode.value, 0.001f)
 
-        val feedback = GestureFeedback(GestureFeedbackKind.PICKED, "✓ Picked", 1L)
+        val feedback = GestureFeedback(GestureFeedbackKind.PICKED, "Copiato nella destinazione target", 1L)
         assertEquals(GestureFeedbackKind.PICKED, feedback.kind)
+    }
+
+    @Test
+    fun gitHubUpdaterRejectsUntrustedOrInsecureUrls() {
+        assertTrue(GitHubUpdater.isAllowedDownloadUrl("https://github.com/NewtonH725/iris-mobile/releases/download/v1.0.0/app.apk"))
+        assertTrue(GitHubUpdater.isAllowedDownloadUrl("https://objects.githubusercontent.com/some/asset"))
+        assertFalse(GitHubUpdater.isAllowedDownloadUrl("http://github.com/NewtonH725/iris-mobile/app.apk"))
+        assertFalse(GitHubUpdater.isAllowedDownloadUrl("https://evil.example.com/app.apk"))
+        assertFalse(GitHubUpdater.isAllowedDownloadUrl("https://github.com@evil.example.com/app.apk"))
+        assertFalse(GitHubUpdater.isAllowedDownloadUrl("file:///sdcard/app.apk"))
+    }
+
+    @Test
+    fun xmpCodecHandlesMalformedAndOversizedXmlSafely() {
+        assertEquals(CullingMetadata(), XmpCodec.parse("<<<not xml>>>"))
+        val oversized = "<x:xmpmeta>" + "a".repeat(2 * 1024 * 1024 + 10)
+        assertEquals(CullingMetadata(), XmpCodec.parse(oversized))
     }
 }

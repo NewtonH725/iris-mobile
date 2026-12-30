@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
+import androidx.core.net.toUri
 import android.system.Os
 import android.system.OsConstants
 import androidx.exifinterface.media.ExifInterface
@@ -397,7 +398,7 @@ class AndroidImageDecoder(
             return decodeFallbackPlatform(ref, maxEdge)?.let { DecodedBitmapWithState(it, alreadyOriented = true) }
         }
 
-        val uri = Uri.parse(ref.uriOrPath)
+        val uri = ref.uriOrPath.toUri()
 
         // 1. Seekable FileDescriptor two-pass decode (zero full-file ByteArray allocation)
         val fdBmp = runCatching {
@@ -479,7 +480,7 @@ class AndroidImageDecoder(
 
     private fun decodeFallbackPlatform(ref: FileRef, maxFallbackEdge: Int): Bitmap? = runCatching {
         val source = if (isUriRef(ref)) {
-            ImageDecoder.createSource(context.contentResolver, Uri.parse(ref.uriOrPath))
+            ImageDecoder.createSource(context.contentResolver, ref.uriOrPath.toUri())
         } else {
             ImageDecoder.createSource(File(ref.uriOrPath))
         }
@@ -674,7 +675,7 @@ class AndroidImageDecoder(
 
     private fun readExifInterfaceFromRef(ref: FileRef): ExifInterface? = runCatching {
         if (isUriRef(ref)) {
-            val uri = Uri.parse(ref.uriOrPath)
+            val uri = ref.uriOrPath.toUri()
             val fromFd = runCatching {
                 context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                     ExifInterface(pfd.fileDescriptor)

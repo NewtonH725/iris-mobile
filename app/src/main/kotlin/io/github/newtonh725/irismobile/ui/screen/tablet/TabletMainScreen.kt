@@ -54,7 +54,7 @@ fun BoxScope.TabletMainScreen(
                 .fillMaxSize(),
         )
 
-        if (profile.useExifSidebar && !state.quickCullMode) {
+        if (profile.useExifSidebar) {
             AnimatedVisibility(
                 visible = state.showExifPanel,
                 enter = expandHorizontally() + fadeIn(),
@@ -70,7 +70,7 @@ fun BoxScope.TabletMainScreen(
         }
     }
 
-    if (!profile.useExifSidebar && !state.quickCullMode && state.showExifPanel) {
+    if (!profile.useExifSidebar && state.showExifPanel) {
         ExifBottomSheet(
             asset = state.currentAsset,
             decodedPhoto = state.currentPhoto,

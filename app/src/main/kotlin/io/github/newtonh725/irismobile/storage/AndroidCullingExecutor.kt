@@ -3,6 +3,7 @@ package io.github.newtonh725.irismobile.storage
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import io.github.newtonh725.irismobile.core.culling.CollisionResolution
@@ -47,6 +48,19 @@ class AndroidCullingExecutor(
     private val posix = storage.posix
     private val saf = storage.saf
 
+    private fun readRefText(ref: FileRef): String? =
+        if (storage.isContentUri(ref.uriOrPath)) saf.readText(ref.uriOrPath.toUri())
+        else posix.readText(ref.uriOrPath)
+
+    private fun buildUpdatedXmpContent(
+        asset: PhotoAsset,
+        updated: CullingMetadata,
+        existingOverride: FileRef? = null,
+    ): String {
+        val existingXml = existingOverride?.let(::readRefText) ?: asset.xmpRef?.let(::readRefText)
+        return XmpCodec.updateOrCreate(existingXml, updated)
+    }
+
     suspend fun writeXmpAtomic(
         asset: PhotoAsset,
         updated: CullingMetadata,
@@ -54,11 +68,7 @@ class AndroidCullingExecutor(
         posixDir: File?,
     ): FileRef? = withContext(Dispatchers.IO) {
         val existingRef = asset.xmpRef
-        val existingXml = existingRef?.let {
-            if (storage.isContentUri(it.uriOrPath)) saf.readText(Uri.parse(it.uriOrPath))
-            else posix.readText(it.uriOrPath)
-        }
-        val newXml = XmpCodec.updateOrCreate(existingXml, updated)
+        val newXml = buildUpdatedXmpContent(asset, updated)
 
         if (existingRef != null && !storage.isContentUri(existingRef.uriOrPath)) {
             val targetFile = File(existingRef.uriOrPath)
@@ -92,7 +102,7 @@ class AndroidCullingExecutor(
 
         if (treeUri != null) {
             val targetName = existingRef?.name ?: "${asset.stem}.xmp"
-            val existingUri = existingRef?.takeIf { storage.isContentUri(it.uriOrPath) }?.let { Uri.parse(it.uriOrPath) }
+            val existingUri = existingRef?.takeIf { storage.isContentUri(it.uriOrPath) }?.let { it.uriOrPath.toUri() }
             val parentDocId = saf.resolveSubdirPath(treeUri, asset.relativeParent, createIfMissing = true)?.first
                 ?: runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
                 ?: return@withContext null
@@ -174,7 +184,7 @@ class AndroidCullingExecutor(
                 val movedPairs = ArrayList<Pair<FileRef, FileRef>>(refs.size)
 
                 for (ref in refs) {
-                    val srcUri = Uri.parse(ref.uriOrPath)
+                    val srcUri = ref.uriOrPath.toUri()
                     val resolution = CollisionResolver.resolve(
                         sourceFileName = ref.name,
                         sourceSizeBytes = ref.sizeBytes,
@@ -268,35 +278,17 @@ class AndroidCullingExecutor(
         selectedTargetUri: String?,
         treeUri: Uri?,
         posixDir: File?,
+        includeXmp: Boolean = false,
     ): Result<SelectedOpResult> = withContext(Dispatchers.IO) {
         runCatching {
             require(assetsToProcess.isNotEmpty()) { "Nessuna foto da elaborare" }
             val dest = resolveSelectedDestination(selectedTargetUri, treeUri, posixDir)
+            val adapter = createTargetIoAdapter(dest, treeUri, posixDir)
 
             var processedCount = 0
             var skippedCount = 0
             val undoActions = ArrayList<UndoAction>(assetsToProcess.size)
             val movedIds = HashSet<Long>()
-
-            val destSizes: MutableMap<String, Long>
-            val existingPosixByLowerName: MutableMap<String, File>
-            val existingSafByLowerName: MutableMap<String, SafStorageBackend.SafDocEntry>
-            when (dest) {
-                is DestTarget.PosixTarget -> {
-                    dest.dir.mkdirs()
-                    val files = dest.dir.listFiles()?.filter { it.isFile }.orEmpty()
-                    destSizes = files.associate { it.name to it.length() }.toMutableMap()
-                    existingPosixByLowerName = files.associateBy { it.name.lowercase() }.toMutableMap()
-                    existingSafByLowerName = HashMap()
-                }
-                is DestTarget.SafTarget -> {
-                    val children = saf.listDirectoryChildren(dest.treeUri, dest.parentDocId)
-                        .filter { !it.isDirectory }
-                    destSizes = children.associate { it.name to it.sizeBytes }.toMutableMap()
-                    existingPosixByLowerName = HashMap()
-                    existingSafByLowerName = children.associateBy { it.name.lowercase() }.toMutableMap()
-                }
-            }
 
             val safChildrenCacheByRelParent = HashMap<String, Map<String, SafStorageBackend.SafDocEntry>>()
             fun getSafChildrenForAsset(asset: PhotoAsset): Map<String, SafStorageBackend.SafDocEntry>? {
@@ -311,187 +303,62 @@ class AndroidCullingExecutor(
             }
 
             for (asset in assetsToProcess) {
-                val refs = collectAllSynchronizedRefs(asset, treeUri, posixDir, getSafChildrenForAsset(asset))
+                val allRefs = collectAllSynchronizedRefs(asset, treeUri, posixDir, getSafChildrenForAsset(asset))
+                val refs = if (includeXmp) {
+                    allRefs
+                } else {
+                    allRefs.filterNot { it.name.endsWith(".xmp", ignoreCase = true) }
+                }
                 if (refs.isEmpty()) continue
 
-                when (dest) {
-                    is DestTarget.PosixTarget -> {
-                        val sourceDirId = refs.firstOrNull { !storage.isContentUri(it.uriOrPath) }
-                            ?.let { File(it.uriOrPath).parentFile?.absolutePath }
-                            ?: resolveMediaPosixDir(asset, posixDir)?.absolutePath
-                            ?: ""
-                        val copiedRefs = ArrayList<FileRef>()
-                        val existingIdenticalRefs = ArrayList<FileRef>()
-                        val movedPairs = ArrayList<Pair<FileRef, FileRef>>()
-                        var anySkipped = false
+                val sourceDirId = adapter.resolveSourceDirId(asset, refs)
+                val copiedRefs = ArrayList<FileRef>()
+                val existingIdenticalRefs = ArrayList<FileRef>()
+                val movedPairs = ArrayList<Pair<FileRef, FileRef>>()
+                var anySkipped = false
 
-                        for (ref in refs) {
-                            val srcFile = if (!storage.isContentUri(ref.uriOrPath)) File(ref.uriOrPath) else null
-                            val srcSize = srcFile?.length() ?: ref.sizeBytes
-                            val resolution = CollisionResolver.resolve(
-                                sourceFileName = ref.name,
-                                sourceSizeBytes = srcSize,
-                                sourceDirId = sourceDirId,
-                                destDirId = dest.dir.absolutePath,
-                                existingDestSizes = destSizes,
-                            )
-                            when (resolution) {
-                                CollisionResolution.SameDirectoryBlocked -> error("La cartella Selezionate coincide con la sorgente")
-                                CollisionResolution.SkipIdentical -> {
-                                    anySkipped = true
-                                    existingPosixByLowerName[ref.name.lowercase()]?.let { existing ->
-                                        existingIdenticalRefs += FileRef(
-                                            name = existing.name,
-                                            uriOrPath = existing.absolutePath,
-                                            sizeBytes = existing.length(),
-                                            modifiedTsSeconds = existing.lastModified() / 1000L,
-                                        )
-                                    }
-                                    continue
-                                }
-                                CollisionResolution.Exhausted -> error("Troppe collisioni per ${ref.name}")
-                                is CollisionResolution.UseTargetName -> {
-                                    val dstFile = File(dest.dir, resolution.targetName)
-                                    if (srcFile != null) {
-                                        if (move) movePosixFile(srcFile, dstFile)
-                                        else copyPosixFile(srcFile, dstFile)
-                                    } else {
-                                        copySafUriToPosixFile(Uri.parse(ref.uriOrPath), dstFile)
-                                        if (move) saf.deleteDocument(Uri.parse(ref.uriOrPath))
-                                    }
-                                    destSizes[resolution.targetName] = dstFile.length()
-                                    existingPosixByLowerName[resolution.targetName.lowercase()] = dstFile
-                                    val dstRef = FileRef(
-                                        name = resolution.targetName,
-                                        uriOrPath = dstFile.absolutePath,
-                                        sizeBytes = dstFile.length(),
-                                        modifiedTsSeconds = dstFile.lastModified() / 1000L,
-                                    )
-                                    if (move) movedPairs += ref to dstRef else copiedRefs += dstRef
-                                }
-                            }
+                for (ref in refs) {
+                    val srcSize = adapter.sourceSizeBytes(ref)
+                    val resolution = CollisionResolver.resolve(
+                        sourceFileName = ref.name,
+                        sourceSizeBytes = srcSize,
+                        sourceDirId = sourceDirId,
+                        destDirId = adapter.destDirId,
+                        existingDestSizes = adapter.existingSizes,
+                    )
+                    when (resolution) {
+                        CollisionResolution.SameDirectoryBlocked -> error("La cartella Selezionate coincide con la sorgente")
+                        CollisionResolution.SkipIdentical -> {
+                            anySkipped = true
+                            adapter.findExistingRef(ref.name.lowercase())?.let { existingIdenticalRefs += it }
+                            continue
                         }
-
-                        if (move && movedPairs.isNotEmpty()) {
-                            processedCount++
-                            movedIds += asset.id
-                            undoActions += UndoAction.MovedToSelected(
-                                asset.id,
-                                asset.stem,
-                                movedPairs,
-                                relativeParent = asset.relativeParent,
-                            )
-                        } else if (!move && copiedRefs.isNotEmpty()) {
-                            processedCount++
-                            undoActions += UndoAction.CopiedToSelected(
-                                asset.id,
-                                asset.stem,
-                                (copiedRefs + existingIdenticalRefs).distinctBy { it.uriOrPath },
-                            )
-                        } else if (anySkipped) {
-                            skippedCount++
+                        CollisionResolution.Exhausted -> error("Troppe collisioni per ${ref.name}")
+                        is CollisionResolution.UseTargetName -> {
+                            val dstRef = adapter.copyOrMove(ref, resolution.targetName, move)
+                            if (move) movedPairs += ref to dstRef else copiedRefs += dstRef
                         }
                     }
+                }
 
-                    is DestTarget.SafTarget -> {
-                        val sourceParentDocId = if (treeUri != null) {
-                            saf.resolveSubdirPath(treeUri, asset.relativeParent)?.first
-                                ?: runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
-                                ?: ""
-                        } else ""
-                        val sourceDirId = if (treeUri != null) safDirId(treeUri, sourceParentDocId) else "single"
-                        val destDirId = safDirId(dest.treeUri, dest.parentDocId)
-                        val copiedRefs = ArrayList<FileRef>()
-                        val existingIdenticalRefs = ArrayList<FileRef>()
-                        val movedPairs = ArrayList<Pair<FileRef, FileRef>>()
-                        var anySkipped = false
-
-                        for (ref in refs) {
-                            val resolution = CollisionResolver.resolve(
-                                sourceFileName = ref.name,
-                                sourceSizeBytes = ref.sizeBytes,
-                                sourceDirId = sourceDirId,
-                                destDirId = destDirId,
-                                existingDestSizes = destSizes,
-                            )
-                            when (resolution) {
-                                CollisionResolution.SameDirectoryBlocked -> error("La cartella Selezionate coincide con la sorgente")
-                                CollisionResolution.SkipIdentical -> {
-                                    anySkipped = true
-                                    existingSafByLowerName[ref.name.lowercase()]?.let { existing ->
-                                        existingIdenticalRefs += FileRef(
-                                            name = existing.name,
-                                            uriOrPath = existing.uri.toString(),
-                                            sizeBytes = existing.sizeBytes,
-                                            modifiedTsSeconds = System.currentTimeMillis() / 1000L,
-                                        )
-                                    }
-                                    continue
-                                }
-                                CollisionResolution.Exhausted -> error("Troppe collisioni per ${ref.name}")
-                                is CollisionResolution.UseTargetName -> {
-                                    val mime = guessMimeType(ref.name)
-                                    val dstUri = if (storage.isContentUri(ref.uriOrPath)) {
-                                        saf.copyToDocumentVerified(
-                                            sourceUri = Uri.parse(ref.uriOrPath),
-                                            destTreeUri = dest.treeUri,
-                                            destParentDocId = dest.parentDocId,
-                                            destFileName = resolution.targetName,
-                                            mimeType = mime,
-                                            expectedSizeBytes = ref.sizeBytes,
-                                            checkCancelled = {},
-                                        )
-                                    } else {
-                                        saf.copyPosixFileToDocumentVerified(
-                                            sourceFile = File(ref.uriOrPath),
-                                            destTreeUri = dest.treeUri,
-                                            destParentDocId = dest.parentDocId,
-                                            destFileName = resolution.targetName,
-                                            mimeType = mime,
-                                            expectedSizeBytes = ref.sizeBytes,
-                                            checkCancelled = {},
-                                        )
-                                    } ?: error("Errore scrittura SAF per ${ref.name}")
-
-                                    if (move) {
-                                        if (storage.isContentUri(ref.uriOrPath)) {
-                                            saf.deleteDocument(Uri.parse(ref.uriOrPath))
-                                        } else {
-                                            File(ref.uriOrPath).delete()
-                                        }
-                                    }
-                                    destSizes[resolution.targetName] = ref.sizeBytes
-                                    val dstRef = FileRef(
-                                        name = resolution.targetName,
-                                        uriOrPath = dstUri.toString(),
-                                        sizeBytes = ref.sizeBytes,
-                                        modifiedTsSeconds = System.currentTimeMillis() / 1000L,
-                                    )
-                                    if (move) movedPairs += ref to dstRef else copiedRefs += dstRef
-                                }
-                            }
-                        }
-
-                        if (move && movedPairs.isNotEmpty()) {
-                            processedCount++
-                            movedIds += asset.id
-                            undoActions += UndoAction.MovedToSelected(
-                                asset.id,
-                                asset.stem,
-                                movedPairs,
-                                relativeParent = asset.relativeParent,
-                            )
-                        } else if (!move && copiedRefs.isNotEmpty()) {
-                            processedCount++
-                            undoActions += UndoAction.CopiedToSelected(
-                                asset.id,
-                                asset.stem,
-                                (copiedRefs + existingIdenticalRefs).distinctBy { it.uriOrPath },
-                            )
-                        } else if (anySkipped) {
-                            skippedCount++
-                        }
-                    }
+                if (move && movedPairs.isNotEmpty()) {
+                    processedCount++
+                    movedIds += asset.id
+                    undoActions += UndoAction.MovedToSelected(
+                        asset.id,
+                        asset.stem,
+                        movedPairs,
+                        relativeParent = asset.relativeParent,
+                    )
+                } else if (!move && copiedRefs.isNotEmpty()) {
+                    processedCount++
+                    undoActions += UndoAction.CopiedToSelected(
+                        asset.id,
+                        asset.stem,
+                        (copiedRefs + existingIdenticalRefs).distinctBy { it.uriOrPath },
+                    )
+                } else if (anySkipped) {
+                    skippedCount++
                 }
             }
 
@@ -533,7 +400,7 @@ class AndroidCullingExecutor(
             return@withContext emptyList()
         }
 
-        val customUri = Uri.parse(selectedTargetUri)
+        val customUri = selectedTargetUri.toUri()
         val customPosix = posix.resolveTreeUri(customUri)
         if (customPosix != null) {
             return@withContext posix.listDirectoryEntries(customPosix)
@@ -544,6 +411,7 @@ class AndroidCullingExecutor(
     suspend fun copySingleAssetToTargetVerified(
         asset: PhotoAsset,
         includeJpg: Boolean,
+        includeXmp: Boolean,
         latestMetadata: CullingMetadata,
         selectedTargetUri: String,
         treeUri: Uri?,
@@ -553,6 +421,7 @@ class AndroidCullingExecutor(
         runCatching {
             checkCancelled()
             val dest = resolveSelectedDestination(selectedTargetUri, treeUri, posixDir)
+            val adapter = createTargetIoAdapter(dest, treeUri, posixDir)
             val mediaRefs = when (asset.kind) {
                 AssetKind.RAW_ONLY -> listOfNotNull(asset.rawRef)
                 AssetKind.JPG_ONLY -> listOfNotNull(asset.jpgRef)
@@ -569,209 +438,52 @@ class AndroidCullingExecutor(
             var primaryTargetStem = asset.stem
 
             try {
-                when (dest) {
-                    is DestTarget.PosixTarget -> {
-                        dest.dir.mkdirs()
-                        val sourceDirId = mediaRefs.firstOrNull { !storage.isContentUri(it.uriOrPath) }
-                            ?.let { File(it.uriOrPath).parentFile?.absolutePath }
-                            ?: resolveMediaPosixDir(asset, posixDir)?.absolutePath
-                            ?: ""
-                        val existingFiles = dest.dir.listFiles()?.filter { it.isFile }.orEmpty()
-                        val destSizes = existingFiles.associate { it.name to it.length() }.toMutableMap()
-                        val existingByLowerName = existingFiles.associateBy { it.name.lowercase() }
-
-                        mediaRefs.forEachIndexed { index, ref ->
-                            checkCancelled()
-                            val srcFile = if (!storage.isContentUri(ref.uriOrPath)) File(ref.uriOrPath) else null
-                            val srcSize = srcFile?.length() ?: ref.sizeBytes
-                            val resolution = CollisionResolver.resolve(
-                                sourceFileName = ref.name,
-                                sourceSizeBytes = srcSize,
-                                sourceDirId = sourceDirId,
-                                destDirId = dest.dir.absolutePath,
-                                existingDestSizes = destSizes,
-                            )
-                            val targetFile = when (resolution) {
-                                CollisionResolution.SameDirectoryBlocked -> error("La cartella Target coincide con la sorgente")
-                                CollisionResolution.Exhausted -> error("Troppe collisioni per ${ref.name}")
-                                CollisionResolution.SkipIdentical -> {
-                                    val existing = existingByLowerName[ref.name.lowercase()]
-                                    if (existing != null) {
-                                        allTargetRefs += FileRef(
-                                            name = existing.name,
-                                            uriOrPath = existing.absolutePath,
-                                            sizeBytes = existing.length(),
-                                            modifiedTsSeconds = existing.lastModified() / 1000L,
-                                        )
-                                    }
-                                    null
-                                }
-                                is CollisionResolution.UseTargetName -> {
-                                    val dstFile = File(dest.dir, resolution.targetName)
-                                    copyPosixOrSafToPosixAtomicVerified(
-                                        srcRef = ref,
-                                        srcFile = srcFile,
-                                        dstFile = dstFile,
-                                        expectedSizeBytes = srcSize,
-                                        checkCancelled = checkCancelled,
-                                    )
-                                    destSizes[resolution.targetName] = dstFile.length()
-                                    val dstRef = FileRef(
-                                        name = resolution.targetName,
-                                        uriOrPath = dstFile.absolutePath,
-                                        sizeBytes = dstFile.length(),
-                                        modifiedTsSeconds = dstFile.lastModified() / 1000L,
-                                    )
-                                    createdRefs += dstRef
-                                    allTargetRefs += dstRef
-                                    dstRef
-                                }
-                            }
-                            if (index == 0 && targetFile != null) {
-                                primaryTargetStem = targetFile.name.substringBeforeLast('.', asset.stem)
-                            }
+                val sourceDirId = adapter.resolveSourceDirId(asset, mediaRefs)
+                mediaRefs.forEachIndexed { index, ref ->
+                    checkCancelled()
+                    val srcSize = adapter.sourceSizeBytes(ref)
+                    val resolution = CollisionResolver.resolve(
+                        sourceFileName = ref.name,
+                        sourceSizeBytes = srcSize,
+                        sourceDirId = sourceDirId,
+                        destDirId = adapter.destDirId,
+                        existingDestSizes = adapter.existingSizes,
+                    )
+                    val targetRef = when (resolution) {
+                        CollisionResolution.SameDirectoryBlocked -> error("La cartella Target coincide con la sorgente")
+                        CollisionResolution.Exhausted -> error("Troppe collisioni per ${ref.name}")
+                        CollisionResolution.SkipIdentical -> {
+                            adapter.findExistingRef(ref.name.lowercase())?.let { allTargetRefs += it }
+                            null
                         }
-
-                        if (asset.xmpRef != null || latestMetadata != CullingMetadata()) {
-                            checkCancelled()
-                            val existingXml = asset.xmpRef?.let {
-                                if (storage.isContentUri(it.uriOrPath)) saf.readText(Uri.parse(it.uriOrPath))
-                                else posix.readText(it.uriOrPath)
-                            }
-                            val xmpContent = XmpCodec.updateOrCreate(existingXml, latestMetadata)
-                            val xmpName = "$primaryTargetStem.xmp"
-                            val xmpAlreadyExists = existingByLowerName.containsKey(xmpName.lowercase())
-                            val writtenXmp = posix.writeTextAtomic(dest.dir, xmpName, xmpContent)
-                            if (writtenXmp != null) {
-                                val xmpTargetRef = FileRef(
-                                    name = writtenXmp.name,
-                                    uriOrPath = writtenXmp.absolutePath,
-                                    sizeBytes = writtenXmp.length(),
-                                    modifiedTsSeconds = writtenXmp.lastModified() / 1000L,
-                                )
-                                if (!xmpAlreadyExists) {
-                                    createdRefs += xmpTargetRef
-                                }
-                                allTargetRefs += xmpTargetRef
-                            }
+                        is CollisionResolution.UseTargetName -> {
+                            val dstRef = adapter.copyVerified(ref, resolution.targetName, srcSize, checkCancelled)
+                            createdRefs += dstRef
+                            allTargetRefs += dstRef
+                            dstRef
                         }
                     }
+                    if (index == 0 && targetRef != null) {
+                        primaryTargetStem = targetRef.name.substringBeforeLast('.', asset.stem)
+                    }
+                }
 
-                    is DestTarget.SafTarget -> {
-                        val sourceParentDocId = if (treeUri != null) {
-                            saf.resolveSubdirPath(treeUri, asset.relativeParent)?.first
-                                ?: runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
-                                ?: ""
-                        } else ""
-                        val sourceDirId = if (treeUri != null) safDirId(treeUri, sourceParentDocId) else "single"
-                        val destDirId = safDirId(dest.treeUri, dest.parentDocId)
-                        val existingChildren = saf.listDirectoryChildren(dest.treeUri, dest.parentDocId)
-                            .filter { !it.isDirectory }
-                        val destSizes = existingChildren.associate { it.name to it.sizeBytes }.toMutableMap()
-                        val existingByLowerName = existingChildren.associateBy { it.name.lowercase() }
-
-                        mediaRefs.forEachIndexed { index, ref ->
-                            checkCancelled()
-                            val resolution = CollisionResolver.resolve(
-                                sourceFileName = ref.name,
-                                sourceSizeBytes = ref.sizeBytes,
-                                sourceDirId = sourceDirId,
-                                destDirId = destDirId,
-                                existingDestSizes = destSizes,
-                            )
-                            val targetRef = when (resolution) {
-                                CollisionResolution.SameDirectoryBlocked -> error("La cartella Target coincide con la sorgente")
-                                CollisionResolution.Exhausted -> error("Troppe collisioni per ${ref.name}")
-                                CollisionResolution.SkipIdentical -> {
-                                    val existing = existingByLowerName[ref.name.lowercase()]
-                                    if (existing != null) {
-                                        allTargetRefs += FileRef(
-                                            name = existing.name,
-                                            uriOrPath = existing.uri.toString(),
-                                            sizeBytes = existing.sizeBytes,
-                                            modifiedTsSeconds = System.currentTimeMillis() / 1000L,
-                                        )
-                                    }
-                                    null
-                                }
-                                is CollisionResolution.UseTargetName -> {
-                                    val mime = guessMimeType(ref.name)
-                                    val dstUri = if (storage.isContentUri(ref.uriOrPath)) {
-                                        saf.copyToDocumentVerified(
-                                            sourceUri = Uri.parse(ref.uriOrPath),
-                                            destTreeUri = dest.treeUri,
-                                            destParentDocId = dest.parentDocId,
-                                            destFileName = resolution.targetName,
-                                            mimeType = mime,
-                                            expectedSizeBytes = ref.sizeBytes,
-                                            checkCancelled = checkCancelled,
-                                        )
-                                    } else {
-                                        saf.copyPosixFileToDocumentVerified(
-                                            sourceFile = File(ref.uriOrPath),
-                                            destTreeUri = dest.treeUri,
-                                            destParentDocId = dest.parentDocId,
-                                            destFileName = resolution.targetName,
-                                            mimeType = mime,
-                                            expectedSizeBytes = ref.sizeBytes,
-                                            checkCancelled = checkCancelled,
-                                        )
-                                    } ?: error("Errore scrittura SAF per ${ref.name}")
-
-                                    destSizes[resolution.targetName] = ref.sizeBytes
-                                    val dstRef = FileRef(
-                                        name = resolution.targetName,
-                                        uriOrPath = dstUri.toString(),
-                                        sizeBytes = ref.sizeBytes,
-                                        modifiedTsSeconds = System.currentTimeMillis() / 1000L,
-                                    )
-                                    createdRefs += dstRef
-                                    allTargetRefs += dstRef
-                                    dstRef
-                                }
-                            }
-                            if (index == 0 && targetRef != null) {
-                                primaryTargetStem = targetRef.name.substringBeforeLast('.', asset.stem)
-                            }
+                if (includeXmp) {
+                    checkCancelled()
+                    val xmpContent = buildUpdatedXmpContent(asset, latestMetadata)
+                    val xmpName = "$primaryTargetStem.xmp"
+                    adapter.writeXmp(xmpName, xmpContent)?.let { (xmpTargetRef, isNew) ->
+                        if (isNew) {
+                            createdRefs += xmpTargetRef
                         }
-
-                        if (asset.xmpRef != null || latestMetadata != CullingMetadata()) {
-                            checkCancelled()
-                            val existingXml = asset.xmpRef?.let {
-                                if (storage.isContentUri(it.uriOrPath)) saf.readText(Uri.parse(it.uriOrPath))
-                                else posix.readText(it.uriOrPath)
-                            }
-                            val xmpContent = XmpCodec.updateOrCreate(existingXml, latestMetadata)
-                            val xmpName = "$primaryTargetStem.xmp"
-                            val existingTargetXmpUri = existingByLowerName[xmpName.lowercase()]?.uri
-                            val writtenUri = saf.writeOrCreateDocumentInParent(
-                                treeUri = dest.treeUri,
-                                parentDocId = dest.parentDocId,
-                                existingUri = existingTargetXmpUri,
-                                fileName = xmpName,
-                                mimeType = "application/rdf+xml",
-                                content = xmpContent,
-                            )
-                            if (writtenUri != null) {
-                                val xmpTargetRef = FileRef(
-                                    name = xmpName,
-                                    uriOrPath = writtenUri.toString(),
-                                    sizeBytes = xmpContent.toByteArray(Charsets.UTF_8).size.toLong(),
-                                    modifiedTsSeconds = System.currentTimeMillis() / 1000L,
-                                )
-                                if (existingTargetXmpUri == null) {
-                                    createdRefs += xmpTargetRef
-                                }
-                                allTargetRefs += xmpTargetRef
-                            }
-                        }
+                        allTargetRefs += xmpTargetRef
                     }
                 }
             } catch (t: Throwable) {
                 for (created in createdRefs) {
                     runCatching {
                         if (storage.isContentUri(created.uriOrPath)) {
-                            saf.deleteDocument(Uri.parse(created.uriOrPath))
+                            saf.deleteDocument(created.uriOrPath.toUri())
                         } else {
                             File(created.uriOrPath).delete()
                         }
@@ -797,14 +509,7 @@ class AndroidCullingExecutor(
             ?: return@withContext null
 
         val existingXmpRef = currentTargetRefs.firstOrNull { it.name.endsWith(".xmp", ignoreCase = true) }
-        val existingTargetXml = existingXmpRef?.let {
-            if (storage.isContentUri(it.uriOrPath)) saf.readText(Uri.parse(it.uriOrPath))
-            else posix.readText(it.uriOrPath)
-        } ?: asset.xmpRef?.let {
-            if (storage.isContentUri(it.uriOrPath)) saf.readText(Uri.parse(it.uriOrPath))
-            else posix.readText(it.uriOrPath)
-        }
-        val newXml = XmpCodec.updateOrCreate(existingTargetXml, updatedMeta)
+        val newXml = buildUpdatedXmpContent(asset, updatedMeta, existingOverride = existingXmpRef)
         val primaryTargetStem = currentTargetRefs
             .firstOrNull { !it.name.endsWith(".xmp", ignoreCase = true) }
             ?.name
@@ -823,7 +528,7 @@ class AndroidCullingExecutor(
                 )
             }
             is DestTarget.SafTarget -> {
-                val existingUri = existingXmpRef?.takeIf { storage.isContentUri(it.uriOrPath) }?.let { Uri.parse(it.uriOrPath) }
+                val existingUri = existingXmpRef?.takeIf { storage.isContentUri(it.uriOrPath) }?.let { it.uriOrPath.toUri() }
                 val writtenUri = saf.writeOrCreateDocumentInParent(
                     treeUri = dest.treeUri,
                     parentDocId = dest.parentDocId,
@@ -848,7 +553,7 @@ class AndroidCullingExecutor(
             for (ref in targetRefs) {
                 val isXmp = ref.name.endsWith(".xmp", ignoreCase = true)
                 if (storage.isContentUri(ref.uriOrPath)) {
-                    val uri = Uri.parse(ref.uriOrPath)
+                    val uri = ref.uriOrPath.toUri()
                     if (isXmp || ref.sizeBytes <= 0L) {
                         if (saf.deleteDocument(uri)) removed++
                     } else {
@@ -880,7 +585,7 @@ class AndroidCullingExecutor(
                 is UndoAction.CopiedToSelected -> {
                     for (copied in action.copiedRefs) {
                         if (storage.isContentUri(copied.uriOrPath)) {
-                            saf.deleteDocument(Uri.parse(copied.uriOrPath))
+                            saf.deleteDocument(copied.uriOrPath.toUri())
                         } else {
                             File(copied.uriOrPath).delete()
                         }
@@ -900,7 +605,7 @@ class AndroidCullingExecutor(
     fun buildShareRawIntent(asset: PhotoAsset): Intent? {
         val targetRef = asset.rawRef ?: asset.jpgRef ?: return null
         val shareUri = if (storage.isContentUri(targetRef.uriOrPath)) {
-            Uri.parse(targetRef.uriOrPath)
+            targetRef.uriOrPath.toUri()
         } else {
             val file = File(targetRef.uriOrPath)
             if (!file.exists()) return null
@@ -960,11 +665,11 @@ class AndroidCullingExecutor(
                 )
                 when (resolution) {
                     CollisionResolution.SkipIdentical -> {
-                        saf.deleteDocument(Uri.parse(currentRef.uriOrPath))
+                        saf.deleteDocument(currentRef.uriOrPath.toUri())
                     }
                     is CollisionResolution.UseTargetName -> {
                         val restoredUri = saf.copyToDocumentVerified(
-                            sourceUri = Uri.parse(currentRef.uriOrPath),
+                            sourceUri = currentRef.uriOrPath.toUri(),
                             destTreeUri = treeUri,
                             destParentDocId = safDestDocId,
                             destFileName = resolution.targetName,
@@ -974,7 +679,7 @@ class AndroidCullingExecutor(
                         )
                         if (restoredUri != null) {
                             safDestSizes[resolution.targetName] = currentRef.sizeBytes
-                            saf.deleteDocument(Uri.parse(currentRef.uriOrPath))
+                            saf.deleteDocument(currentRef.uriOrPath.toUri())
                         }
                     }
                     CollisionResolution.SameDirectoryBlocked,
@@ -983,8 +688,8 @@ class AndroidCullingExecutor(
             } else if (posixDir != null && currentIsSaf) {
                 val targetDir = if (relativeParent.isEmpty()) posixDir else File(posixDir, relativeParent)
                 val dst = File(targetDir, origRef.name)
-                copySafUriToPosixFile(Uri.parse(currentRef.uriOrPath), dst)
-                saf.deleteDocument(Uri.parse(currentRef.uriOrPath))
+                copySafUriToPosixFile(currentRef.uriOrPath.toUri(), dst)
+                saf.deleteDocument(currentRef.uriOrPath.toUri())
             }
         }
     }
@@ -1062,13 +767,232 @@ class AndroidCullingExecutor(
     private fun safDirId(treeUri: Uri, docId: String): String =
         "${treeUri.authority.orEmpty()}|$docId"
 
+    private interface TargetIoAdapter {
+        val destDirId: String
+        val existingSizes: MutableMap<String, Long>
+        fun resolveSourceDirId(asset: PhotoAsset, refs: List<FileRef>): String
+        fun sourceSizeBytes(ref: FileRef): Long
+        fun findExistingRef(lowerName: String): FileRef?
+        fun copyVerified(
+            srcRef: FileRef,
+            targetName: String,
+            expectedSizeBytes: Long,
+            checkCancelled: () -> Unit,
+        ): FileRef
+        fun copyOrMove(srcRef: FileRef, targetName: String, move: Boolean): FileRef
+        fun writeXmp(xmpName: String, content: String): Pair<FileRef, Boolean>?
+    }
+
+    private fun createTargetIoAdapter(
+        dest: DestTarget,
+        treeUri: Uri?,
+        posixDir: File?,
+    ): TargetIoAdapter = when (dest) {
+        is DestTarget.PosixTarget -> PosixTargetAdapter(dest.dir, posixDir)
+        is DestTarget.SafTarget -> SafTargetAdapter(dest.treeUri, dest.parentDocId, treeUri)
+    }
+
+    private inner class PosixTargetAdapter(
+        private val dir: File,
+        private val rootPosixDir: File?,
+    ) : TargetIoAdapter {
+        init {
+            dir.mkdirs()
+        }
+
+        private val initialFiles = dir.listFiles()?.filter { it.isFile }.orEmpty()
+        override val destDirId: String = dir.absolutePath
+        override val existingSizes: MutableMap<String, Long> =
+            initialFiles.associate { it.name to it.length() }.toMutableMap()
+        private val existingByLowerName =
+            initialFiles.associateBy { it.name.lowercase() }.toMutableMap()
+
+        override fun resolveSourceDirId(asset: PhotoAsset, refs: List<FileRef>): String =
+            refs.firstOrNull { !storage.isContentUri(it.uriOrPath) }
+                ?.let { File(it.uriOrPath).parentFile?.absolutePath }
+                ?: resolveMediaPosixDir(asset, rootPosixDir)?.absolutePath
+                ?: ""
+
+        override fun sourceSizeBytes(ref: FileRef): Long =
+            if (!storage.isContentUri(ref.uriOrPath)) File(ref.uriOrPath).length() else ref.sizeBytes
+
+        override fun findExistingRef(lowerName: String): FileRef? =
+            existingByLowerName[lowerName]?.let { existing ->
+                FileRef(
+                    name = existing.name,
+                    uriOrPath = existing.absolutePath,
+                    sizeBytes = existing.length(),
+                    modifiedTsSeconds = existing.lastModified() / 1000L,
+                )
+            }
+
+        override fun copyVerified(
+            srcRef: FileRef,
+            targetName: String,
+            expectedSizeBytes: Long,
+            checkCancelled: () -> Unit,
+        ): FileRef {
+            val srcFile = if (!storage.isContentUri(srcRef.uriOrPath)) File(srcRef.uriOrPath) else null
+            val dstFile = File(dir, targetName)
+            copyPosixOrSafToPosixAtomicVerified(
+                srcRef = srcRef,
+                srcFile = srcFile,
+                dstFile = dstFile,
+                expectedSizeBytes = expectedSizeBytes,
+                checkCancelled = checkCancelled,
+            )
+            return recordFile(targetName, dstFile)
+        }
+
+        override fun copyOrMove(srcRef: FileRef, targetName: String, move: Boolean): FileRef {
+            val srcFile = if (!storage.isContentUri(srcRef.uriOrPath)) File(srcRef.uriOrPath) else null
+            val dstFile = File(dir, targetName)
+            if (srcFile != null) {
+                if (move) movePosixFile(srcFile, dstFile)
+                else copyPosixFile(srcFile, dstFile)
+            } else {
+                copySafUriToPosixFile(srcRef.uriOrPath.toUri(), dstFile)
+                if (move) saf.deleteDocument(srcRef.uriOrPath.toUri())
+            }
+            return recordFile(targetName, dstFile)
+        }
+
+        override fun writeXmp(xmpName: String, content: String): Pair<FileRef, Boolean>? {
+            val alreadyExists = existingByLowerName.containsKey(xmpName.lowercase())
+            val written = posix.writeTextAtomic(dir, xmpName, content) ?: return null
+            val ref = recordFile(written.name, written)
+            return ref to !alreadyExists
+        }
+
+        private fun recordFile(name: String, file: File): FileRef {
+            existingSizes[name] = file.length()
+            existingByLowerName[name.lowercase()] = file
+            return FileRef(
+                name = name,
+                uriOrPath = file.absolutePath,
+                sizeBytes = file.length(),
+                modifiedTsSeconds = file.lastModified() / 1000L,
+            )
+        }
+    }
+
+    private inner class SafTargetAdapter(
+        private val destTreeUri: Uri,
+        private val destParentDocId: String,
+        private val sourceTreeUri: Uri?,
+    ) : TargetIoAdapter {
+        private val initialChildren = saf.listDirectoryChildren(destTreeUri, destParentDocId)
+            .filter { !it.isDirectory }
+        override val destDirId: String = safDirId(destTreeUri, destParentDocId)
+        override val existingSizes: MutableMap<String, Long> =
+            initialChildren.associate { it.name to it.sizeBytes }.toMutableMap()
+        private val existingByLowerName =
+            initialChildren.associateBy { it.name.lowercase() }
+
+        override fun resolveSourceDirId(asset: PhotoAsset, refs: List<FileRef>): String {
+            val sourceParentDocId = if (sourceTreeUri != null) {
+                saf.resolveSubdirPath(sourceTreeUri, asset.relativeParent)?.first
+                    ?: runCatching { DocumentsContract.getTreeDocumentId(sourceTreeUri) }.getOrNull()
+                    ?: ""
+            } else ""
+            return if (sourceTreeUri != null) safDirId(sourceTreeUri, sourceParentDocId) else "single"
+        }
+
+        override fun sourceSizeBytes(ref: FileRef): Long = ref.sizeBytes
+
+        override fun findExistingRef(lowerName: String): FileRef? =
+            existingByLowerName[lowerName]?.let { existing ->
+                FileRef(
+                    name = existing.name,
+                    uriOrPath = existing.uri.toString(),
+                    sizeBytes = existing.sizeBytes,
+                    modifiedTsSeconds = System.currentTimeMillis() / 1000L,
+                )
+            }
+
+        override fun copyVerified(
+            srcRef: FileRef,
+            targetName: String,
+            expectedSizeBytes: Long,
+            checkCancelled: () -> Unit,
+        ): FileRef = copyInternal(srcRef, targetName, move = false, expectedSizeBytes, checkCancelled)
+
+        override fun copyOrMove(srcRef: FileRef, targetName: String, move: Boolean): FileRef =
+            copyInternal(srcRef, targetName, move = move, expectedSizeBytes = srcRef.sizeBytes, checkCancelled = {})
+
+        private fun copyInternal(
+            srcRef: FileRef,
+            targetName: String,
+            move: Boolean,
+            expectedSizeBytes: Long,
+            checkCancelled: () -> Unit,
+        ): FileRef {
+            val mime = guessMimeType(srcRef.name)
+            val dstUri = if (storage.isContentUri(srcRef.uriOrPath)) {
+                saf.copyToDocumentVerified(
+                    sourceUri = srcRef.uriOrPath.toUri(),
+                    destTreeUri = destTreeUri,
+                    destParentDocId = destParentDocId,
+                    destFileName = targetName,
+                    mimeType = mime,
+                    expectedSizeBytes = expectedSizeBytes,
+                    checkCancelled = checkCancelled,
+                )
+            } else {
+                saf.copyPosixFileToDocumentVerified(
+                    sourceFile = File(srcRef.uriOrPath),
+                    destTreeUri = destTreeUri,
+                    destParentDocId = destParentDocId,
+                    destFileName = targetName,
+                    mimeType = mime,
+                    expectedSizeBytes = expectedSizeBytes,
+                    checkCancelled = checkCancelled,
+                )
+            } ?: error("Errore scrittura SAF per ${srcRef.name}")
+
+            if (move) {
+                if (storage.isContentUri(srcRef.uriOrPath)) {
+                    saf.deleteDocument(srcRef.uriOrPath.toUri())
+                } else {
+                    File(srcRef.uriOrPath).delete()
+                }
+            }
+            existingSizes[targetName] = expectedSizeBytes
+            return FileRef(
+                name = targetName,
+                uriOrPath = dstUri.toString(),
+                sizeBytes = expectedSizeBytes,
+                modifiedTsSeconds = System.currentTimeMillis() / 1000L,
+            )
+        }
+
+        override fun writeXmp(xmpName: String, content: String): Pair<FileRef, Boolean>? {
+            val existingUri = existingByLowerName[xmpName.lowercase()]?.uri
+            val writtenUri = saf.writeOrCreateDocumentInParent(
+                treeUri = destTreeUri,
+                parentDocId = destParentDocId,
+                existingUri = existingUri,
+                fileName = xmpName,
+                mimeType = "application/rdf+xml",
+                content = content,
+            ) ?: return null
+            val ref = FileRef(
+                name = xmpName,
+                uriOrPath = writtenUri.toString(),
+                sizeBytes = content.toByteArray(Charsets.UTF_8).size.toLong(),
+                modifiedTsSeconds = System.currentTimeMillis() / 1000L,
+            )
+            return ref to (existingUri == null)
+        }
+    }
+
     private fun resolveSelectedDestinationReadOnly(
         selectedTargetUri: String?,
         currentTreeUri: Uri?,
         currentPosixDir: File?,
     ): DestTarget? {
         if (!selectedTargetUri.isNullOrBlank() && selectedTargetUri != IrisConfig.LOCAL_SELEZIONATE_SENTINEL) {
-            val customUri = Uri.parse(selectedTargetUri)
+            val customUri = selectedTargetUri.toUri()
             val customPosix = posix.resolveTreeUri(customUri)
             if (customPosix != null) {
                 return customPosix.takeIf { it.exists() && it.isDirectory }?.let { DestTarget.PosixTarget(it) }
@@ -1094,7 +1018,7 @@ class AndroidCullingExecutor(
         currentPosixDir: File?,
     ): DestTarget {
         if (!selectedTargetUri.isNullOrBlank() && selectedTargetUri != IrisConfig.LOCAL_SELEZIONATE_SENTINEL) {
-            val customUri = Uri.parse(selectedTargetUri)
+            val customUri = selectedTargetUri.toUri()
             val customPosix = posix.resolveTreeUri(customUri)
             if (customPosix != null) {
                 return DestTarget.PosixTarget(customPosix)
@@ -1128,7 +1052,7 @@ class AndroidCullingExecutor(
             val inputStream = if (srcFile != null) {
                 srcFile.inputStream()
             } else {
-                context.contentResolver.openInputStream(Uri.parse(srcRef.uriOrPath))
+                context.contentResolver.openInputStream(srcRef.uriOrPath.toUri())
                     ?: error("Impossibile leggere file SAF: ${srcRef.name}")
             }
             val writtenBytes = inputStream.use { input ->

@@ -58,6 +58,7 @@ class TargetSyncQueue(
     private data class CopyTask(
         val asset: PhotoAsset,
         val includeJpg: Boolean,
+        val includeXmp: Boolean,
         val latestMetadata: CullingMetadata,
         val selectedTargetUri: String,
         val treeUri: Uri?,
@@ -106,6 +107,7 @@ class TargetSyncQueue(
     fun enqueueCopy(
         asset: PhotoAsset,
         includeJpg: Boolean,
+        includeXmp: Boolean,
         latestMetadata: CullingMetadata,
         selectedTargetUri: String,
         treeUri: Uri?,
@@ -123,6 +125,7 @@ class TargetSyncQueue(
                 CopyTask(
                     asset = asset,
                     includeJpg = includeJpg,
+                    includeXmp = includeXmp,
                     latestMetadata = latestMetadata,
                     selectedTargetUri = selectedTargetUri,
                     treeUri = treeUri,
@@ -292,6 +295,7 @@ class TargetSyncQueue(
             val result = executor.copySingleAssetToTargetVerified(
                 asset = task.asset,
                 includeJpg = task.includeJpg,
+                includeXmp = task.includeXmp,
                 latestMetadata = task.latestMetadata,
                 selectedTargetUri = task.selectedTargetUri,
                 treeUri = task.treeUri,

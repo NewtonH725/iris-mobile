@@ -48,7 +48,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -64,7 +63,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
-import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.decoder.AndroidImageDecoder
 import io.github.newtonh725.irismobile.ui.adaptive.IrisLayoutProfile
 import io.github.newtonh725.irismobile.ui.adaptive.LocalIrisLayout
@@ -103,6 +101,7 @@ fun IrisFilmstrip(
     onSetExpanded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    evaluationMode: Boolean = false,
     cacheGeneration: Long = 0L,
 ) {
     if (!showContainer) return
@@ -182,6 +181,7 @@ fun IrisFilmstrip(
                             targetStatus = targetStatus,
                             active = (index == currentIndex),
                             compact = compact,
+                            evaluationMode = evaluationMode,
                             isLandscapeCompact = profile.isPhoneLandscape,
                             getCachedThumbnail = getCachedThumbnail,
                             loadThumbnail = loadThumbnail,
@@ -289,6 +289,7 @@ private fun FilmstripCard(
     targetStatus: TargetAssetStatus,
     active: Boolean,
     compact: Boolean,
+    evaluationMode: Boolean,
     isLandscapeCompact: Boolean,
     getCachedThumbnail: (Long, Int) -> Bitmap?,
     loadThumbnail: suspend (PhotoAsset, Int) -> Bitmap?,
@@ -305,11 +306,10 @@ private fun FilmstripCard(
         }
     }
 
-    val isRejected = asset.culling.pick == PickFlag.REJECTED
-    val statusBorderColor = when {
-        asset.culling.pick == PickFlag.REJECTED -> IrisColors.RejectedRed
-        asset.culling.pick == PickFlag.PICKED || targetStatus.isBackedUp -> IrisColors.PickedGreen
-        else -> IrisColors.BorderSubtle
+    val statusBorderColor = if (targetStatus.isBackedUp) {
+        IrisColors.PickedGreen
+    } else {
+        IrisColors.BorderSubtle
     }
     val cardWidth = when {
         isLandscapeCompact -> 64.dp
@@ -344,9 +344,7 @@ private fun FilmstripCard(
                 bitmap = img,
                 contentDescription = asset.stem,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(if (isRejected) IrisColors.RejectedAlpha else 1f),
+                modifier = Modifier.fillMaxSize(),
             )
         } else {
             Icon(
@@ -358,7 +356,6 @@ private fun FilmstripCard(
         }
 
         IrisStatusBadges(
-            pick = asset.culling.pick,
             targetStatus = targetStatus,
             compact = true,
             modifier = Modifier
@@ -374,13 +371,15 @@ private fun FilmstripCard(
                 .padding(4.dp),
         )
 
-        IrisStarRatingBadge(
-            rating = asset.culling.rating,
-            ultraCompact = compact,
-            withScrim = true,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 3.dp),
-        )
+        if (evaluationMode) {
+            IrisStarRatingBadge(
+                rating = asset.culling.rating,
+                ultraCompact = compact,
+                withScrim = true,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 3.dp),
+            )
+        }
     }
 }

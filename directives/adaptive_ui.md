@@ -59,5 +59,5 @@ Definita in `ui/adaptive/IrisLayoutProfile.kt` (Kotlin puro, testata in `IrisLay
 
 ## Casi Limite
 - **Split-screen & Foldable**: la classificazione usa le dimensioni della finestra corrente, non quelle fisiche del display; l'app passa automaticamente al profilo `PHONE` o nasconde la sidebar EXIF sotto gli `840dp`.
-- **Fullscreen & Quick Cull**: in `quickCullMode` spariscono Filmstrip, handle e pannello EXIF; `FloatingCullingDock` scende vicino al bordo inferiore (`14.dp`).
+- **Fullscreen & Modalità Valutativa**: in `evaluationMode == false` (default) `FloatingCullingDock` e `FilterMenuButton` restano nascosti e nessun file `.xmp` viene generato; se la Filmstrip è chiusa o nascosta in Single View, sul margine superiore compare il badge verde `Backup` per le foto già copiate in Target.
 - **Rotazione**: `MainActivity` dichiara `android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|..."` quindi Compose ricompone in tempo reale preservando stato e zoom.

@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Star
@@ -35,7 +33,6 @@ import androidx.compose.ui.unit.sp
 import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
 import io.github.newtonh725.irismobile.core.culling.TargetSyncState
 import io.github.newtonh725.irismobile.core.model.AssetKind
-import io.github.newtonh725.irismobile.core.model.PickFlag
 import io.github.newtonh725.irismobile.ui.theme.IrisColors
 import io.github.newtonh725.irismobile.ui.theme.IrisTextStyles
 import io.github.newtonh725.irismobile.ui.theme.badgeBorderColor
@@ -48,8 +45,8 @@ import io.github.newtonh725.irismobile.ui.theme.badgeLabel
 @Composable
 fun IrisFormatBadge(
     kind: AssetKind,
-    compact: Boolean = false,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val (fg, bg) = kind.badgeColors()
     val borderColor = kind.badgeBorderColor()
@@ -76,18 +73,17 @@ fun IrisFormatBadge(
 }
 
 /**
- * Unified vector status pill showing Pick/Reject flag (`Check`/`Close`) and Target sync
- * (`CloudDone` cyan, progress spinner, or error). Keeps a 44.dp touch target when clickable.
+ * Unified vector status pill showing Target backup sync
+ * (`CloudDone` green, progress spinner, or error). Keeps a 44.dp touch target when clickable.
  */
 @Composable
 fun IrisStatusBadges(
-    pick: PickFlag,
     targetStatus: TargetAssetStatus,
+    modifier: Modifier = Modifier,
     compact: Boolean = false,
     onTargetClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
-    if (pick == PickFlag.NONE && targetStatus.state == TargetSyncState.NOT_COPIED) return
+    if (targetStatus.state == TargetSyncState.NOT_COPIED) return
 
     val canTapTarget = onTargetClick != null && targetStatus.isBackedUp
     val iconSize = if (compact) 10.dp else 12.dp
@@ -113,32 +109,12 @@ fun IrisStatusBadges(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            when (pick) {
-                PickFlag.PICKED -> {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = "Picked",
-                        tint = IrisColors.PickedGreen,
-                        modifier = Modifier.size(iconSize),
-                    )
-                }
-                PickFlag.REJECTED -> {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Scartata",
-                        tint = IrisColors.RejectedRed,
-                        modifier = Modifier.size(iconSize),
-                    )
-                }
-                PickFlag.NONE -> Unit
-            }
-
             when (targetStatus.state) {
                 TargetSyncState.COPIED -> {
                     Icon(
                         imageVector = Icons.Rounded.CloudDone,
-                        contentDescription = "In Target",
-                        tint = IrisColors.TargetCyan,
+                        contentDescription = "Backup eseguito",
+                        tint = IrisColors.PickedGreen,
                         modifier = Modifier.size(iconSize),
                     )
                 }
@@ -171,9 +147,9 @@ fun IrisStatusBadges(
 @Composable
 fun IrisStarRatingBadge(
     rating: Int,
+    modifier: Modifier = Modifier,
     ultraCompact: Boolean = false,
     withScrim: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
     if (rating <= 0) return
 

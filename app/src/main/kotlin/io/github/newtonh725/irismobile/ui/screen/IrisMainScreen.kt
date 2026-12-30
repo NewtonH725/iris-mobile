@@ -137,8 +137,8 @@ fun IrisMainScreen(
                         callbacks.onAdjustGridThumbSize(deltaDp)
                     }
                 }
-                override fun togglePickFlag(flag: PickFlag) = callbacks.onTogglePickFlag(flag)
-                override fun clearPickFlag() = callbacks.onClearPickFlag()
+                override fun backupCurrentAsset() = callbacks.onBackupCurrent()
+                override fun removeCurrentBackup() = callbacks.onRemoveCurrentBackup()
                 override fun setRating(rating: Int) = callbacks.onRatingTap(rating)
                 override fun trashCurrentAsset() = callbacks.onTrashCurrent()
                 override fun requestRemoveCurrentFromTarget() {
@@ -148,7 +148,6 @@ fun IrisMainScreen(
                         }
                     }
                 }
-                override fun toggleQuickCullMode() = callbacks.onToggleQuickCullMode()
                 override fun toggleAutoAdvance() = callbacks.onToggleAutoAdvance()
                 override fun copyCurrentToSelected() = callbacks.onCopyCurrentToSelected()
                 override fun moveCurrentToSelected() = callbacks.onMoveCurrentToSelected()
@@ -263,7 +262,6 @@ fun IrisMainScreen(
                     val sidebarReserveEnd = if (
                         profile.useExifSidebar &&
                         state.showExifPanel &&
-                        !state.quickCullMode &&
                         !state.isEmpty
                     ) {
                         336.dp

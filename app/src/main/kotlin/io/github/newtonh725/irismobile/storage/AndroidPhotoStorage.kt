@@ -3,6 +3,7 @@ package io.github.newtonh725.irismobile.storage
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import io.github.newtonh725.irismobile.core.io.FileRef
 import io.github.newtonh725.irismobile.core.io.RandomAccessSource
 import io.github.newtonh725.irismobile.core.model.CullingMetadata
@@ -53,7 +54,7 @@ class AndroidPhotoStorage(
                     if (treeUri.scheme == "content") add(treeUri)
                     selectedTargetUri
                         ?.takeIf { it.isNotBlank() && it != IrisConfig.LOCAL_SELEZIONATE_SENTINEL }
-                        ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                        ?.let { runCatching { it.toUri() }.getOrNull() }
                         ?.takeIf { it.scheme == "content" }
                         ?.let(::add)
                 }
@@ -123,7 +124,7 @@ class AndroidPhotoStorage(
         if (selectedTargetUri == IrisConfig.LOCAL_SELEZIONATE_SENTINEL) {
             return File(sourceDir, AndroidCullingExecutor.DEFAULT_SELECTED_DIR_NAME)
         }
-        val targetUri = runCatching { Uri.parse(selectedTargetUri) }.getOrNull() ?: return null
+        val targetUri = runCatching { selectedTargetUri.toUri() }.getOrNull() ?: return null
         return posix.resolveTreeUri(targetUri)
     }
 
@@ -131,7 +132,7 @@ class AndroidPhotoStorage(
         if (selectedTargetUri.isNullOrBlank() || selectedTargetUri == IrisConfig.LOCAL_SELEZIONATE_SENTINEL) {
             return null
         }
-        val targetUri = runCatching { Uri.parse(selectedTargetUri) }.getOrNull() ?: return null
+        val targetUri = runCatching { selectedTargetUri.toUri() }.getOrNull() ?: return null
         if (targetUri.authority != sourceTreeUri.authority) return null
         return runCatching { android.provider.DocumentsContract.getTreeDocumentId(targetUri) }.getOrNull()
     }
@@ -203,21 +204,21 @@ class AndroidPhotoStorage(
 
     fun openRandomAccess(ref: FileRef): RandomAccessSource? =
         if (isContentUri(ref.uriOrPath)) {
-            saf.openRandomAccess(Uri.parse(ref.uriOrPath))
+            saf.openRandomAccess(ref.uriOrPath.toUri())
         } else {
             posix.openRandomAccess(ref.uriOrPath)
         }
 
     fun readBytes(ref: FileRef, maxBytes: Int = Int.MAX_VALUE): ByteArray? =
         if (isContentUri(ref.uriOrPath)) {
-            saf.readBytes(Uri.parse(ref.uriOrPath), maxBytes)
+            saf.readBytes(ref.uriOrPath.toUri(), maxBytes)
         } else {
             posix.readBytes(ref.uriOrPath, maxBytes)
         }
 
     fun readXmpMetadata(xmpRef: FileRef): CullingMetadata {
         val xml = if (isContentUri(xmpRef.uriOrPath)) {
-            saf.readText(Uri.parse(xmpRef.uriOrPath))
+            saf.readText(xmpRef.uriOrPath.toUri())
         } else {
             posix.readText(xmpRef.uriOrPath)
         } ?: return CullingMetadata()
