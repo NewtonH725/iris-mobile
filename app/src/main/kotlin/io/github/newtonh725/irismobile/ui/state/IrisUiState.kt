@@ -168,6 +168,7 @@ data class IrisUiState(
     val pendingRemovalRefs: List<FileRef> = emptyList(),
     val filterMode: FilterMode = FilterMode.ALL,
     val sortOrder: SortOrder = SortOrder.NATURAL_NAME,
+    val sortDescending: Boolean = false,
     val canUndo: Boolean = false,
     val activeDialog: ActiveDialog = ActiveDialog.NONE,
     val trashStats: TrashStats = TrashStats(0, 0L),

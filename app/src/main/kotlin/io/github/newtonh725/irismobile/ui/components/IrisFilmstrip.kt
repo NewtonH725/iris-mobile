@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,8 +38,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,8 +63,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.newtonh725.irismobile.core.culling.TargetAssetStatus
 import io.github.newtonh725.irismobile.core.model.PhotoAsset
 import io.github.newtonh725.irismobile.decoder.AndroidImageDecoder
@@ -100,6 +106,8 @@ fun IrisFilmstrip(
     onSelectIndex: (Int) -> Unit,
     onSetExpanded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    sortDescending: Boolean = false,
+    onToggleSortDirection: () -> Unit = {},
     compact: Boolean = false,
     evaluationMode: Boolean = false,
     cacheGeneration: Long = 0L,
@@ -159,35 +167,75 @@ fun IrisFilmstrip(
                     )
                 }
 
-                LazyRow(
-                    state = listState,
-                    contentPadding = PaddingValues(
-                        horizontal = if (compact) 8.dp else 12.dp,
-                        vertical = if (compact) 4.dp else 8.dp,
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(stripHeight),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    itemsIndexed(
-                        items = assets,
-                        key = { _, item -> item.id },
-                    ) { index, asset ->
-                        val targetStatus = targetSyncByAssetId[asset.id] ?: TargetAssetStatus()
-                        FilmstripCard(
-                            asset = asset,
-                            targetStatus = targetStatus,
-                            active = (index == currentIndex),
-                            compact = compact,
-                            evaluationMode = evaluationMode,
-                            isLandscapeCompact = profile.isPhoneLandscape,
-                            getCachedThumbnail = getCachedThumbnail,
-                            loadThumbnail = loadThumbnail,
-                            cacheGeneration = cacheGeneration,
-                            onClick = { onSelectIndex(index) },
+                    Column(
+                        modifier = Modifier
+                            .width(44.dp)
+                            .fillMaxHeight()
+                            .clickable(onClick = onToggleSortDirection)
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = if (sortDescending) {
+                                    "Inverti ordine (Z-A attivo)"
+                                } else {
+                                    "Inverti ordine (A-Z attivo)"
+                                }
+                            },
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        val tint = if (sortDescending) IrisColors.AccentYellow else IrisColors.TextPrimary
+                        Icon(
+                            imageVector = Icons.Rounded.SwapVert,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(if (compact) 18.dp else 20.dp),
                         )
+                        Text(
+                            text = if (sortDescending) "Z-A" else "A-Z",
+                            color = tint,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                    VerticalDivider(color = IrisColors.BorderSubtle)
+
+                    LazyRow(
+                        state = listState,
+                        contentPadding = PaddingValues(
+                            horizontal = if (compact) 8.dp else 12.dp,
+                            vertical = if (compact) 4.dp else 8.dp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    ) {
+                        itemsIndexed(
+                            items = assets,
+                            key = { _, item -> item.id },
+                        ) { index, asset ->
+                            val targetStatus = targetSyncByAssetId[asset.id] ?: TargetAssetStatus()
+                            FilmstripCard(
+                                asset = asset,
+                                targetStatus = targetStatus,
+                                active = (index == currentIndex),
+                                compact = compact,
+                                evaluationMode = evaluationMode,
+                                isLandscapeCompact = profile.isPhoneLandscape,
+                                getCachedThumbnail = getCachedThumbnail,
+                                loadThumbnail = loadThumbnail,
+                                cacheGeneration = cacheGeneration,
+                                onClick = { onSelectIndex(index) },
+                            )
+                        }
                     }
                 }
             }

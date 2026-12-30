@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
                     onShareRaw = { shareCurrentRaw() },
                     onUndo = viewModel::undo,
                     onSortOrderChange = viewModel::setSortOrder,
+                    onToggleSortDirection = viewModel::toggleSortDirection,
                     onFilterModeChange = viewModel::setFilterMode,
                     onOpenDialog = viewModel::openDialog,
                     onDismissDialog = viewModel::dismissDialog,

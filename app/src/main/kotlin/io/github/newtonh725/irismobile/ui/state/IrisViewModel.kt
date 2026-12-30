@@ -232,11 +232,16 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 removedAssetsCache.clear()
                 cacheManager.clear()
 
+                val orderedAssets = if (_uiState.value.sortDescending) {
+                    location.assets.asReversed()
+                } else {
+                    location.assets
+                }
                 val filter = _uiState.value.filterMode
                 val filtered = if (filter == FilterMode.ALL) {
-                    location.assets
+                    orderedAssets
                 } else {
-                    location.assets.filter { it.matches(filter) }
+                    orderedAssets.filter { it.matches(filter) }
                 }
                 val targetAssetId = location.assets.getOrNull(location.initialIndex)?.id
                 val targetIndex = if (targetAssetId != null) {
@@ -245,12 +250,12 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                     0
                 }
 
-                rebuildAssetsIndex(location.assets)
+                rebuildAssetsIndex(orderedAssets)
                 _uiState.update {
                     it.copy(
-                        allAssets = location.assets,
+                        allAssets = orderedAssets,
                         filteredAssets = filtered,
-                        filterCounts = FilterCounts.from(location.assets),
+                        filterCounts = FilterCounts.from(orderedAssets),
                         targetSyncByAssetId = emptyMap(),
                         pendingRemovalAsset = null,
                         pendingRemovalRefs = emptyList(),
@@ -264,7 +269,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                         canUndo = false,
                     )
                 }
-                if (location.assets.isEmpty()) {
+                if (orderedAssets.isEmpty()) {
                     showSnackbar("Nessun file RAW o immagine trovato in ${location.folderTitle} o nelle sottocartelle")
                 }
                 cacheManager.selectPhoto(filtered, targetIndex)
@@ -272,7 +277,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
                 if (location.needsBackgroundXmpHydration) {
                     if (_uiState.value.evaluationMode) {
                         pendingXmpHydration = false
-                        hydrateXmpInBackground(location.assets)
+                        hydrateXmpInBackground(orderedAssets)
                     } else {
                         pendingXmpHydration = true
                     }
@@ -1386,7 +1391,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.sortOrder == order) return
         _uiState.update { state ->
             val currentId = state.selectedAssetId
-            val sortedAll = sortList(state.allAssets, order)
+            val sortedAll = sortList(state.allAssets, order, state.sortDescending)
             rebuildAssetsIndex(sortedAll)
             val filtered = if (state.filterMode == FilterMode.ALL) {
                 sortedAll
@@ -1405,6 +1410,36 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         if (currentState.viewMode == ViewMode.SINGLE) {
             cacheManager.selectPhoto(currentState.filteredAssets, currentState.currentIndex)
         }
+    }
+
+    fun toggleSortDirection() {
+        val nextDescending = !_uiState.value.sortDescending
+        _uiState.update { state ->
+            val currentId = state.selectedAssetId
+            val sortedAll = sortList(state.allAssets, state.sortOrder, nextDescending)
+            rebuildAssetsIndex(sortedAll)
+            val filtered = if (state.filterMode == FilterMode.ALL) {
+                sortedAll
+            } else {
+                sortedAll.filter { it.matches(state.filterMode) }
+            }
+            val newIndex = currentId?.let { id -> filtered.indexOfFirst { it.id == id } }?.takeIf { it >= 0 } ?: 0
+            state.copy(
+                sortDescending = nextDescending,
+                allAssets = sortedAll,
+                filteredAssets = filtered,
+                currentIndex = newIndex,
+            )
+        }
+        val currentState = _uiState.value
+        if (currentState.viewMode == ViewMode.SINGLE) {
+            cacheManager.selectPhoto(currentState.filteredAssets, currentState.currentIndex)
+        }
+        val label = when (currentState.sortOrder) {
+            SortOrder.NATURAL_NAME -> if (nextDescending) "Ordine: Z → A" else "Ordine: A → Z"
+            SortOrder.MODIFIED_TIME -> if (nextDescending) "Ordine: più recenti prima" else "Ordine: più vecchi prima"
+        }
+        showSnackbar(label)
     }
 
     fun setFilterMode(mode: FilterMode) {
@@ -1548,7 +1583,7 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         var nextIdx = 0
         _uiState.update { state ->
             val merged = (state.allAssets.filterNot { it.id == asset.id } + asset)
-            val sortedAll = sortList(merged, state.sortOrder)
+            val sortedAll = sortList(merged, state.sortOrder, state.sortDescending)
             val newFiltered = sortedAll.filter { it.matches(state.filterMode) }
             val idx = newFiltered.indexOfFirst { it.id == asset.id }.takeIf { it >= 0 }
                 ?: state.currentIndex.coerceIn(0, (newFiltered.size - 1).coerceAtLeast(0))
@@ -1574,8 +1609,14 @@ class IrisViewModel(application: Application) : AndroidViewModel(application) {
         assetsById = assets.associateBy { it.id }
     }
 
-    private fun sortList(list: List<PhotoAsset>, order: SortOrder): List<PhotoAsset> =
-        list.sortedWith { a, b -> FolderScanner.compareAssets(a, b, order) }
+    private fun sortList(
+        list: List<PhotoAsset>,
+        order: SortOrder,
+        descending: Boolean = false,
+    ): List<PhotoAsset> {
+        val sorted = list.sortedWith { a, b -> FolderScanner.compareAssets(a, b, order) }
+        return if (descending) sorted.asReversed() else sorted
+    }
 
     override fun onCleared() {
         super.onCleared()

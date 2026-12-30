@@ -287,6 +287,8 @@ internal fun IrisUnifiedWorkspace(
                         loadThumbnail = callbacks.loadThumbnail,
                         onSelectIndex = callbacks.onSelectIndex,
                         onSetExpanded = callbacks.onSetFilmstripOpen,
+                        sortDescending = state.sortDescending,
+                        onToggleSortDirection = callbacks.onToggleSortDirection,
                         compact = profile.isPhone,
                         evaluationMode = state.evaluationMode,
                         cacheGeneration = state.cacheGeneration,

@@ -74,6 +74,7 @@ data class IrisScreenCallbacks(
     val onShareRaw: () -> Unit,
     val onUndo: () -> Unit,
     val onSortOrderChange: (SortOrder) -> Unit,
+    val onToggleSortDirection: () -> Unit,
     val onFilterModeChange: (FilterMode) -> Unit,
     val onOpenDialog: (ActiveDialog) -> Unit,
     val onDismissDialog: () -> Unit,
